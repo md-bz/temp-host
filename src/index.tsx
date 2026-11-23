@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import { Hono } from "hono";
 import QRCode from "qrcode";
 import { api } from "./api";
@@ -22,6 +23,7 @@ import { authRouter, htmlAuth } from "./auth";
 import { adminRouter } from "./admin";
 import { profileRouter } from "./profile";
 import { limiter } from "./ratelimter";
+import { generateCaptcha, isCaptchaValid } from "./captcha";
 
 const app = new Hono();
 
@@ -249,7 +251,11 @@ const FileInfo = (props: {
     </article>
 );
 
-const FilePasswordForm = (props: { error?: string }) => (
+const PasswordForm = (props: {
+    error?: string;
+    captchaId: string;
+    captcha: Buffer;
+}) => (
     <article class="card">
         <header>
             <h4>Password protected</h4>
@@ -259,10 +265,34 @@ const FilePasswordForm = (props: { error?: string }) => (
             <label>
                 Password <input type="password" name="password" required />
             </label>
+            <input type="hidden" name="captchaId" value={props.captchaId} />
+            <img
+                class="captcha"
+                src={`data:image/png;base64,${props.captcha.toString("base64")}`}
+                alt="captcha"
+            />
+            <label>
+                Enter Captcha{" "}
+                <input
+                    type="text"
+                    name="captchaText"
+                    required
+                    autoComplete="off"
+                />
+            </label>
             <button type="submit" class="btn">Unlock</button>
         </form>
     </article>
 );
+
+async function renderPasswordForm(c: Context, error?: string) {
+    const { id, buffer } = await generateCaptcha();
+
+    return c.render(
+        <PasswordForm error={error} captchaId={id} captcha={buffer} />,
+        error ? 403 : 200,
+    );
+}
 
 app.get("/file/:id", async (c) => {
     const id = c.req.param("id");
@@ -271,7 +301,7 @@ app.get("/file/:id", async (c) => {
         const file = await getFileInfo(id);
 
         if (file.password) {
-            return c.render(<FilePasswordForm />);
+            return renderPasswordForm(c);
         }
 
         return c.render(
@@ -295,8 +325,15 @@ app.post("/file/:id", async (c) => {
         const body = await c.req.parseBody();
         const password = body["password"] as string;
 
+        // captcha first: every attempt needs a fresh one, so guessing can't be scripted
+        const validCaptcha = await isCaptchaValid(
+            body["captchaId"] as string,
+            body["captchaText"] as string,
+        );
+        if (!validCaptcha) return renderPasswordForm(c, "Wrong captcha");
+
         if (!(await argon2.verify(file.password, password ?? ""))) {
-            return c.render(<FilePasswordForm error="Wrong password" />, 403);
+            return renderPasswordForm(c, "Wrong password");
         }
 
         return c.render(
@@ -349,20 +386,7 @@ const TextContent = (props: {
     </article>
 );
 
-const TextPasswordForm = (props: { error?: string }) => (
-    <article class="card">
-        <header>
-            <h4>Password protected</h4>
-        </header>
-        {props.error && <p class="result">{props.error}</p>}
-        <form method="post">
-            <label>
-                Password <input type="password" name="password" required />
-            </label>
-            <button type="submit" class="btn">Unlock</button>
-        </form>
-    </article>
-);
+
 
 app.get("/text/:id", async (c) => {
     const id = c.req.param("id");
@@ -371,7 +395,7 @@ app.get("/text/:id", async (c) => {
         const text = await getText(id);
 
         if (text.password) {
-            return c.render(<TextPasswordForm />);
+            return renderPasswordForm(c);
         }
 
         return c.render(<TextContent text={text} />);
@@ -393,8 +417,14 @@ app.post("/text/:id", async (c) => {
         const body = await c.req.parseBody();
         const password = body["password"] as string;
 
+        const validCaptcha = await isCaptchaValid(
+            body["captchaId"] as string,
+            body["captchaText"] as string,
+        );
+        if (!validCaptcha) return renderPasswordForm(c, "Wrong captcha");
+
         if (!(await argon2.verify(text.password, password ?? ""))) {
-            return c.render(<TextPasswordForm error="Wrong password" />, 403);
+            return renderPasswordForm(c, "Wrong password");
         }
 
         return c.render(<TextContent text={text} />);
