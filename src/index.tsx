@@ -9,8 +9,10 @@ import {
     getFileInfo,
     getText,
     HttpError,
+    maxAge,
     saveFile,
     saveText,
+    toUnixDate,
 } from "./helper";
 //@ts-ignore
 import { formatDatetime } from "../static/helper";
@@ -85,6 +87,32 @@ app.get("/api", htmlAuth, async (c) => {
     );
 });
 
+// presets longer than MAX_AGE would be silently clamped by the server
+const agePresets = ["10m", "1h", "6h", "1d", "7d", "30d"].filter(
+    (age) => toUnixDate(age) <= maxAge,
+);
+
+const AgeField = () => (
+    <div class="age-field">
+        <label>
+            How long link is Available
+            <input
+                type="text"
+                name="age"
+                value="1d"
+                placeholder="10,10s,10m,10h,10d"
+            />
+        </label>
+        <div class="age-presets">
+            {agePresets.map((age) => (
+                <button type="button" class="btn btn-sm" data-age={age}>
+                    {age}
+                </button>
+            ))}
+        </div>
+    </div>
+);
+
 app.on("GET", ["/", "/file"], htmlAuth, async (c) => {
     return c.render(
         <>
@@ -96,15 +124,7 @@ app.on("GET", ["/", "/file"], htmlAuth, async (c) => {
                         method="post"
                         enctype="multipart/form-data"
                     >
-                        <label>
-                            How long link is Available
-                            <input
-                                type="text"
-                                name="age"
-                                defaultValue="1d"
-                                placeholder="10,10s,10m,10h,10d"
-                            />
-                        </label>
+                        <AgeField />
                         <label>
                             How many times can the link be downloaded
                             <input
@@ -130,15 +150,7 @@ app.on("GET", ["/", "/file"], htmlAuth, async (c) => {
                 <article class="card">
                     <h4>Share text</h4>
                     <form action="/text" method="post">
-                        <label>
-                            How long link is Available
-                            <input
-                                type="text"
-                                name="age"
-                                defaultValue="1d"
-                                placeholder="10,10s,10m,10h,10d"
-                            />
-                        </label>
+                        <AgeField />
                         <label>
                             Password (optional)
                             <input
@@ -157,6 +169,7 @@ app.on("GET", ["/", "/file"], htmlAuth, async (c) => {
                     </form>
                 </article>
             </div>
+            <script src="/static/agePresets.js" type="module"></script>
         </>
     );
 });

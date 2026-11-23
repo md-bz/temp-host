@@ -152,6 +152,35 @@ main.page {
     margin-top: auto;
 }
 
+.age-field {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.age-field label {
+    flex: 1 1 9rem;
+    margin: 0;
+}
+
+.age-field input[type="text"] {
+    margin: 0;
+}
+
+.age-presets {
+    display: flex;
+    flex: none;
+    gap: 0.35rem;
+}
+
+.age-presets .btn {
+    width: auto;
+    margin: 0;
+    flex: none;
+}
+
 @media (min-width: 900px) {
     body:has(.wide) main.page,
     body:has(.wide) header.site-header nav {

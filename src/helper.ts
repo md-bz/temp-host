@@ -48,7 +48,7 @@ export function toUnixDate(
     return defaultTime;
 }
 
-const maxAge = toUnixDate(process.env.MAX_AGE || "1d");
+export const maxAge = toUnixDate(process.env.MAX_AGE || "1d");
 
 const maxDownloadCount = process.env.MAX_DOWNLOAD_COUNT
     ? Number(process.env.MAX_DOWNLOAD_COUNT)
