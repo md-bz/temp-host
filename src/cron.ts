@@ -3,6 +3,7 @@ import { db } from "./db/db";
 import { files, texts } from "./db/schema";
 import { gte, lte, or } from "drizzle-orm";
 import * as fs from "fs/promises";
+import { sweepOrphans } from "./helper";
 
 new CronJob(
     "0 0 5 * * *", // 5:00:00 am
@@ -46,6 +47,11 @@ new CronJob(
                 }))
             )}`
         );
+
+        const orphans = await sweepOrphans();
+        if (orphans > 0) {
+            console.info(`swept ${orphans} orphaned files`);
+        }
 
         if (cleanedTexts.length > 0) {
             console.info(

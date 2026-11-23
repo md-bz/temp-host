@@ -26,7 +26,7 @@ No test, lint, typecheck, or format scripts exist.
 - **Pagination**: `src/pagination.tsx` — `pageParam`/`pageCount`/`Pager`; pages are 1-based, out-of-range pages clamp to the last one
 - **Rate limiting**: Redis-backed (`hono-rate-limiter` + `rate-limit-redis`). Skip with `RATE_LIMIT_SKIP=true`. Keyed by JWT `id` (or `"everyone"` if no JWT).
 - **CAPTCHA**: Redis-backed, generated with `captcha-canvas` + `@napi-rs/canvas`. Requires fonts on system (`fontconfig` in Docker).
-- **Cleanup cron**: `src/cron.ts` — deletes expired/over-downloaded files daily at 5:00 AM.
+- **Cleanup cron**: `src/cron.ts` — deletes expired/over-downloaded files daily at 5:00 AM and sweeps files in `./files` that no DB row points at (`sweepOrphans`).
 - **File storage**: `./files/` directory. DB records in SQLite `files` table.
 - **Security headers**: `secureHeaders` (`hono/secure-headers`) is mounted first in `src/index.tsx`: nosniff, HSTS, frame/referrer/permissions policies, and a CSP (`script-src 'self'`, `img-src 'self' data:` for captchas, `style-src` allows inline attributes). Confirm dialogs use `data-confirm` + `static/confirm.js` instead of inline `onsubmit`, since CSP blocks inline handlers.
 - **Expiry presets**: `AgeField` (`src/index.tsx`) keeps the free-text `age` field and adds preset buttons (`static/agePresets.js` fills the field); presets longer than `MAX_AGE` are hidden so they can't be silently clamped.

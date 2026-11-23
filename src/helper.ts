@@ -4,7 +4,7 @@ import { nanoid } from "nanoid";
 import { sign, verify } from "hono/jwt";
 import { db } from "./db/db";
 import { files, settings, texts, users } from "./db/schema";
-import { join } from "path";
+import { basename, join } from "path";
 import { ContentfulStatusCode } from "hono/utils/http-status";
 import { eq, sql } from "drizzle-orm";
 
@@ -171,6 +171,33 @@ export async function deleteAllFiles(userId: number) {
     }
 
     return rows.length;
+}
+
+// deletes files in ./files that no DB row points at
+export async function sweepOrphans() {
+    const rows = await db.select({ storagePath: files.storagePath }).from(files);
+    const known = new Set(rows.map((row) => basename(row.storagePath)));
+
+    const entries = await fs.readdir("./files", { withFileTypes: true });
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    const orphans: string[] = [];
+
+    for (const entry of entries) {
+        if (!entry.isFile() || known.has(entry.name)) continue;
+        // skip fresh files: an upload writes to disk before its row is inserted
+        const { mtimeMs } = await fs.stat(join("./files", entry.name));
+        if (mtimeMs < cutoff) orphans.push(entry.name);
+    }
+
+    for (const name of orphans) {
+        try {
+            await fs.unlink(join("./files", name));
+        } catch (error) {
+            console.error(`Failed to delete orphan ./files/${name}`, error);
+        }
+    }
+
+    return orphans.length;
 }
 
 export async function deleteAllTexts(userId: number) {
