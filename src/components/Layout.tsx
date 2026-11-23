@@ -40,6 +40,7 @@ export const Layout: FC = (props) => {
             </header>
             <body>
                 <main class="page">{props.children}</main>
+                <script src="/static/confirm.js" type="module"></script>
             </body>
         </html>
     );

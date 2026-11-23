@@ -184,7 +184,7 @@ profileRouter.get("/files", async (c) => {
                                                 <form
                                                     action={`/profile/files/${f.id}/delete`}
                                                     method="post"
-                                                    onsubmit="return confirm('Delete this file?')"
+                                                    data-confirm="Delete this file?"
                                                 >
                                                     <button
                                                         type="submit"
@@ -211,7 +211,7 @@ profileRouter.get("/files", async (c) => {
                     <form
                         action="/profile/files/delete-all"
                         method="post"
-                        onsubmit="return confirm('Delete all your files? This cannot be undone.')"
+                        data-confirm="Delete all your files? This cannot be undone."
                     >
                         <button
                             type="submit"
@@ -266,7 +266,7 @@ profileRouter.get("/files", async (c) => {
                                                 <form
                                                     action={`/profile/texts/${t.id}/delete`}
                                                     method="post"
-                                                    onsubmit="return confirm('Delete this text?')"
+                                                    data-confirm="Delete this text?"
                                                 >
                                                     <button
                                                         type="submit"

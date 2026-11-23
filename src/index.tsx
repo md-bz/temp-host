@@ -23,9 +23,26 @@ import { authRouter, htmlAuth } from "./auth";
 import { adminRouter } from "./admin";
 import { profileRouter } from "./profile";
 import { limiter } from "./ratelimter";
+import { secureHeaders } from "hono/secure-headers";
 import { generateCaptcha, isCaptchaValid } from "./captcha";
 
 const app = new Hono();
+
+app.use(
+    secureHeaders({
+        contentSecurityPolicy: {
+            defaultSrc: ["'self'"],
+            imgSrc: ["'self'", "data:"], // captcha images are data: URIs
+            scriptSrc: ["'self'"],
+            // shortcut: inline style attributes need this; move them to classes to tighten it
+            styleSrc: ["'self'", "'unsafe-inline'"],
+            objectSrc: ["'none'"],
+            baseUri: ["'self'"],
+            formAction: ["'self'"],
+            frameAncestors: ["'self'"],
+        },
+    }),
+);
 
 declare module "hono" {
     interface ContextRenderer {

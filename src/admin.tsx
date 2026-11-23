@@ -192,7 +192,7 @@ adminRouter.get("/", async (c) => {
                                                 <form
                                                     action={`/admin/delete-all/files/${u.id}`}
                                                     method="post"
-                                                    onsubmit="return confirm('Delete all files of this user?')"
+                                                    data-confirm="Delete all files of this user?"
                                                 >
                                                     <input
                                                         type="hidden"
@@ -214,7 +214,7 @@ adminRouter.get("/", async (c) => {
                                                 <form
                                                     action={`/admin/delete-all/texts/${u.id}`}
                                                     method="post"
-                                                    onsubmit="return confirm('Delete all texts of this user?')"
+                                                    data-confirm="Delete all texts of this user?"
                                                 >
                                                     <input
                                                         type="hidden"
