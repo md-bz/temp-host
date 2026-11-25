@@ -44,6 +44,7 @@ export const users = t.sqliteTable("users", {
     role: t.text("role").notNull().default("user"),
     blockedAt: t.integer("blocked_at"), // UNIX timestamp, null = not blocked
     storageQuota: t.integer("storage_quota"), // bytes, null = DEFAULT_STORAGE_QUOTA
+    textLimit: t.integer("text_limit"), // count, null = MAX_TEXTS_PER_USER
 });
 
 // One-time signup codes

@@ -50,6 +50,13 @@
       "when": 1794993241419,
       "tag": "0006_moaning_apocalypse",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795609666828,
+      "tag": "0007_elite_queen_noir",
+      "breakpoints": true
     }
   ]
 }

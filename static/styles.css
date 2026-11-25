@@ -421,17 +421,24 @@ form.inline {
 .quota {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.3rem;
     margin-top: 0.4rem;
 }
 
 .quota input {
-    width: 5rem;
+    width: 3.5rem;
     margin: 0;
+}
+
+.btn-xs {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    box-shadow: none;
 }
 
 .quota .btn {
     width: auto;
+    padding: 0.35rem 0.5rem;
 }
 
 table td:last-child {

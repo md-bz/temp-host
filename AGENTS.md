@@ -22,6 +22,7 @@ No test, lint, typecheck, or format scripts exist.
 - **Admin**: `src/admin.tsx` — `/admin` dashboard (guarded by `adminAuth`, requires `users.role = 'admin'`): user list with file/text counts, storage usage/quota, block/unblock and bulk delete of a user's files or texts (`POST /admin/delete-all/:kind/:id`), search by name/email (`?q=`) and paginated 20 per page (`?page=`); block redirects back to the same search/page. Uploads store the uploader in `files.user_id`. Also toggles signup mode (`POST /admin/signups`) and creates one-time invite codes (`POST /admin/invites`, nanoid) and revokes unused ones (`POST /admin/invites/:id/revoke`, deletes the row).
 - **Signup modes**: `settings` is a key/value table (`key` unique, `value` text). `signupRestricted` holds `"true"`/`"false"`; add new settings as rows. When restricted, `/auth/signup` requires an unused `invites.code`; the code is marked used atomically after the user is created.
 - **Storage quota**: `users.storage_quota` (bytes; null = `DEFAULT_STORAGE_QUOTA` MB from env, unset = unlimited). `saveFile` sums the uploader's `files.size` before writing and returns 413 when it would exceed the quota; deleting or expiring files frees it. Admin sets per-user quotas in the users table (`POST /admin/quota/:id`, empty field = default); `/profile/files` shows the owner `used of total` (`storageUsed` + `formatSize`).
+- **Text limit**: `users.text_limit` (count; null = `MAX_TEXTS_PER_USER` from env, unset = unlimited) caps `saveText`; it counts the user's `texts` rows first and throws 413 `text limit reached (x of y texts)`. Admin sets per-user limits in the users table (`POST /admin/text-limit/:id`, empty = default). Deleting or expiring texts frees a slot.
 - **Profile**: `src/profile.tsx` — `/profile` (htmlAuth): view/edit name, email, password. Changing email or password requires the current password. `/profile/files` lists the user's own files and saved texts (`files.user_id` / `texts.user_id`) and lets them delete either; each list is paginated separately (`?page=` files, `?tpage=` texts, 20 per page).
 - **Pagination**: `src/pagination.tsx` — `pageParam`/`pageCount`/`Pager`; pages are 1-based, out-of-range pages clamp to the last one
 - **Rate limiting**: Redis-backed (`hono-rate-limiter` + `rate-limit-redis`). Skip with `RATE_LIMIT_SKIP=true`. Keyed by JWT `id` (or `"everyone"` if no JWT).
@@ -34,7 +35,7 @@ No test, lint, typecheck, or format scripts exist.
 
 ## Environment (`.env`)
 
-Key vars: `DATABASE_URL` (file:./db.sqlite), `JWT_SECRET`, `REDIS_URL`, `SKIP_AUTH`, `MAX_AGE`, `MAX_DOWNLOAD_COUNT`, `MAX_FILE_SIZE` (MB), `DEFAULT_STORAGE_QUOTA` (MB), `RATE_LIMIT_*`, `ADMIN_EMAIL` + `ADMIN_PASSWORD` (creates/promotes that account to admin on startup)
+Key vars: `DATABASE_URL` (file:./db.sqlite), `JWT_SECRET`, `REDIS_URL`, `SKIP_AUTH`, `MAX_AGE`, `MAX_DOWNLOAD_COUNT`, `MAX_FILE_SIZE` (MB), `DEFAULT_STORAGE_QUOTA` (MB), `MAX_TEXTS_PER_USER`, `RATE_LIMIT_*`, `ADMIN_EMAIL` + `ADMIN_PASSWORD` (creates/promotes that account to admin on startup)
 
 ## Docker
 

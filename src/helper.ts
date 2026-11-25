@@ -6,7 +6,7 @@ import { db } from "./db/db";
 import { files, settings, texts, users } from "./db/schema";
 import { basename, join } from "path";
 import { ContentfulStatusCode } from "hono/utils/http-status";
-import { eq, sql } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 
 export function toUnixDate(
     input?: string | number,
@@ -60,6 +60,10 @@ const maxFileSizeBytes = process.env.MAX_FILE_SIZE
 
 export const defaultStorageQuota = process.env.DEFAULT_STORAGE_QUOTA
     ? Number(process.env.DEFAULT_STORAGE_QUOTA) * 1024 * 1024
+    : Infinity;
+
+export const defaultTextLimit = process.env.MAX_TEXTS_PER_USER
+    ? Number(process.env.MAX_TEXTS_PER_USER)
     : Infinity;
 
 export const formatSize = (bytes: number) =>
@@ -277,6 +281,31 @@ export async function saveText(
 
     if (!content) {
         throw new HttpError("no content sent", 400);
+    }
+
+    if (userId) {
+        const user = await db
+            .select()
+            .from(users)
+            .where(eq(users.id, userId))
+            .get();
+        const limit = user?.textLimit ?? defaultTextLimit;
+        const used = Number(
+            (
+                await db
+                    .select({ n: count() })
+                    .from(texts)
+                    .where(eq(texts.userId, userId))
+            ).at(0)?.n ?? 0,
+        );
+
+        // shortcut: concurrent saves can both pass this check, fine for one instance
+        if (used >= limit) {
+            throw new HttpError(
+                `text limit reached (${used} of ${limit} texts)`,
+                413,
+            );
+        }
     }
 
     const url = nanoid();

@@ -7,6 +7,7 @@ import { adminAuth } from "./auth";
 import {
     HttpError,
     defaultStorageQuota,
+    defaultTextLimit,
     deleteAllFiles,
     deleteAllTexts,
     formatSize,
@@ -43,6 +44,7 @@ adminRouter.get("/", async (c) => {
             texts: sql<number>`cast(count(distinct ${texts.id}) as integer)`,
             used: sql<number>`cast((select coalesce(sum(size), 0) from files where files.user_id = users.id) as integer)`,
             storageQuota: users.storageQuota,
+            textLimit: users.textLimit,
         })
         .from(users)
         .leftJoin(files, eq(files.userId, users.id))
@@ -89,8 +91,11 @@ adminRouter.get("/", async (c) => {
                         {defaultStorageQuota === Infinity
                             ? "unlimited"
                             : formatSize(defaultStorageQuota)}{" "}
-                        (DEFAULT_STORAGE_QUOTA). Leave a field empty to use
-                        it.
+                        (DEFAULT_STORAGE_QUOTA), default text limit:{" "}
+                        {defaultTextLimit === Infinity
+                            ? "unlimited"
+                            : defaultTextLimit}{" "}
+                        (MAX_TEXTS_PER_USER). Leave a field empty to use it.
                     </small>
                 </p>
                 {rows.length === 0 ? (
@@ -117,7 +122,37 @@ adminRouter.get("/", async (c) => {
                                     <td data-label="Email">{u.email}</td>
                                     <td data-label="Role">{u.role}</td>
                                     <td data-label="Files">{u.uploads}</td>
-                                    <td data-label="Texts">{u.texts}</td>
+                                    <td data-label="Texts">
+                                        <small>
+                                            {u.texts} /{" "}
+                                            {u.textLimit ?? "default"}
+                                        </small>
+                                        <form
+                                            action={`/admin/text-limit/${u.id}`}
+                                            method="post"
+                                            class="quota"
+                                        >
+                                            <input
+                                                type="hidden"
+                                                name="back"
+                                                value={new URL(c.req.url).search}
+                                            />
+                                            <input
+                                                type="number"
+                                                name="limit"
+                                                min="1"
+                                                step="1"
+                                                value={u.textLimit ?? ""}
+                                                aria-label="Text limit, empty uses the default"
+                                            />
+                                            <button
+                                                type="submit"
+                                                class="btn btn-sm"
+                                            >
+                                                Save
+                                            </button>
+                                        </form>
+                                    </td>
                                     <td data-label="Storage">
                                         <small>
                                             {formatSize(u.used)} /{" "}
@@ -149,7 +184,6 @@ adminRouter.get("/", async (c) => {
                                                           )
                                                         : ""
                                                 }
-                                                placeholder="MB"
                                                 aria-label="Storage quota in MB, empty uses the default"
                                             />
                                             <button
@@ -180,7 +214,7 @@ adminRouter.get("/", async (c) => {
                                                     />
                                                     <button
                                                         type="submit"
-                                                        class="btn btn-sm"
+                                                        class="btn btn-xs"
                                                     >
                                                         {u.blockedAt
                                                             ? "Unblock"
@@ -204,7 +238,7 @@ adminRouter.get("/", async (c) => {
                                                     />
                                                     <button
                                                         type="submit"
-                                                        class="btn btn-sm"
+                                                        class="btn btn-xs"
                                                     >
                                                         Delete files
                                                     </button>
@@ -226,7 +260,7 @@ adminRouter.get("/", async (c) => {
                                                     />
                                                     <button
                                                         type="submit"
-                                                        class="btn btn-sm"
+                                                        class="btn btn-xs"
                                                     >
                                                         Delete texts
                                                     </button>
@@ -373,6 +407,28 @@ adminRouter.post("/delete-all/:kind/:id", async (c) => {
         }
         throw error;
     }
+
+    return c.redirect(`/admin${back}`, 303);
+});
+
+adminRouter.post("/text-limit/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = await c.req.parseBody();
+    const back =
+        typeof body.back === "string" && body.back.startsWith("?")
+            ? body.back
+            : "";
+
+    const limit = Number(body.limit);
+    const textLimit =
+        typeof body.limit === "string" &&
+        body.limit.trim() !== "" &&
+        Number.isFinite(limit) &&
+        limit > 0
+            ? Math.round(limit)
+            : null;
+
+    await db.update(users).set({ textLimit }).where(eq(users.id, id));
 
     return c.redirect(`/admin${back}`, 303);
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `text_limit` integer;
