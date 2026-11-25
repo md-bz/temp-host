@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { eq, ne, and, sql, desc, count } from "drizzle-orm";
+import { eq, ne, and, sql, desc, count, like } from "drizzle-orm";
 import * as fs from "fs/promises";
 import * as argon2 from "argon2";
 import { db } from "./db/db";
@@ -93,21 +93,39 @@ profileRouter.get("/files", async (c) => {
     const quota = user.storageQuota ?? defaultStorageQuota;
     const textLimit = user.textLimit ?? defaultTextLimit;
 
+    const q = c.req.query("q")?.trim() || undefined;
+    const filesFilter = and(
+        eq(files.userId, user.id),
+        q ? like(files.filename, `%${q}%`) : undefined,
+    );
+
     const filesTotal = Number(
         (
             await db
                 .select({ n: count() })
                 .from(files)
-                .where(eq(files.userId, user.id))
+                .where(filesFilter)
         ).at(0)?.n ?? 0,
     );
     const filesPages = pageCount(filesTotal);
     const filesPage = Math.min(pageParam(c, "page"), filesPages);
 
+    // delete-all is page-level, so it shouldn't disappear while searching
+    const filesOwned = q
+        ? Number(
+              (
+                  await db
+                      .select({ n: count() })
+                      .from(files)
+                      .where(eq(files.userId, user.id))
+              ).at(0)?.n ?? 0,
+          )
+        : filesTotal;
+
     const rows = await db
         .select()
         .from(files)
-        .where(eq(files.userId, user.id))
+        .where(filesFilter)
         .orderBy(desc(files.uploadedAt))
         .limit(PAGE_SIZE)
         .offset((filesPage - 1) * PAGE_SIZE);
@@ -142,8 +160,28 @@ profileRouter.get("/files", async (c) => {
                         used
                     </strong>
                 </p>
+                <form method="get" class="search">
+                    <input
+                        type="search"
+                        name="q"
+                        value={q}
+                        placeholder="Search by filename"
+                    />
+                    <button type="submit" class="btn btn-sm">
+                        Search
+                    </button>
+                    {q && (
+                        <a href="/profile/files" class="btn btn-sm">
+                            Clear
+                        </a>
+                    )}
+                </form>
                 {rows.length === 0 ? (
-                    <p>No files uploaded yet.</p>
+                    q ? (
+                        <p>No files match “{q}”.</p>
+                    ) : (
+                        <p>No files uploaded yet.</p>
+                    )
                 ) : (
                     <div style="overflow-x:auto">
                         <table>
@@ -209,7 +247,7 @@ profileRouter.get("/files", async (c) => {
                     page={filesPage}
                     pages={filesPages}
                 />
-                {filesTotal > 0 && (
+                {filesOwned > 0 && (
                     <form
                         action="/profile/files/delete-all"
                         method="post"
