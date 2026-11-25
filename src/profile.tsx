@@ -7,6 +7,7 @@ import { files, texts, users } from "./db/schema";
 import { htmlAuth } from "./auth";
 import {
     defaultStorageQuota,
+    defaultTextLimit,
     deleteAllFiles,
     formatSize,
     HttpError,
@@ -90,6 +91,7 @@ profileRouter.get("/files", async (c) => {
 
     const used = await storageUsed(user.id);
     const quota = user.storageQuota ?? defaultStorageQuota;
+    const textLimit = user.textLimit ?? defaultTextLimit;
 
     const filesTotal = Number(
         (
@@ -225,6 +227,12 @@ profileRouter.get("/files", async (c) => {
             </article>
             <article class="card wide">
                 <h4>My texts</h4>
+                <p>
+                    <strong>
+                        Texts: {textsTotal} of{" "}
+                        {textLimit === Infinity ? "unlimited" : textLimit}
+                    </strong>
+                </p>
                 {savedTexts.length === 0 ? (
                     <p>No texts saved yet.</p>
                 ) : (
