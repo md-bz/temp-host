@@ -1,20 +1,24 @@
 import { Hono } from "hono";
-import { and, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
-import { nanoid } from "nanoid";
-import { db } from "./db/db";
-import { files, invites, texts, users } from "./db/schema";
 import { adminAuth } from "./auth";
 import {
     HttpError,
     defaultStorageQuota,
     defaultTextLimit,
-    deleteAllFiles,
-    deleteAllTexts,
     formatSize,
-    setSignupsRestricted,
     signupsRestricted,
 } from "./helper";
-import { PAGE_SIZE, Pager, pageCount, pageParam } from "./pagination";
+import {
+    createInvite,
+    deleteUserContent,
+    listInvites,
+    listUsers,
+    revokeInvite,
+    setQuota,
+    setTextLimit,
+    toggleBlock,
+    toggleSignups,
+} from "./account";
+import { Pager, pageParam } from "./pagination";
 
 export const adminRouter = new Hono();
 
@@ -22,48 +26,11 @@ adminRouter.use("*", adminAuth);
 
 adminRouter.get("/", async (c) => {
     const q = c.req.query("q")?.trim() || undefined;
-    const filter = q
-        ? or(like(users.name, `%${q}%`), like(users.email, `%${q}%`))
-        : undefined;
-
-    const total = Number(
-        (await db.select({ n: count() }).from(users).where(filter)).at(0)?.n ??
-            0
-    );
-    const pages = pageCount(total);
-    const page = Math.min(pageParam(c, "page"), pages);
-
-    const rows = await db
-        .select({
-            id: users.id,
-            name: users.name,
-            email: users.email,
-            role: users.role,
-            blockedAt: users.blockedAt,
-            uploads: sql<number>`cast(count(distinct ${files.id}) as integer)`,
-            texts: sql<number>`cast(count(distinct ${texts.id}) as integer)`,
-            used: sql<number>`cast((select coalesce(sum(size), 0) from files where files.user_id = users.id) as integer)`,
-            storageQuota: users.storageQuota,
-            textLimit: users.textLimit,
-        })
-        .from(users)
-        .leftJoin(files, eq(files.userId, users.id))
-        .leftJoin(texts, eq(texts.userId, users.id))
-        .where(filter)
-        .groupBy(users.id)
-        .orderBy(desc(users.id))
-        .limit(PAGE_SIZE)
-        .offset((page - 1) * PAGE_SIZE);
+    const { rows, page, pages } = await listUsers(q, pageParam(c, "page"));
 
     const me = c.get("jwtPayload")?.id as number | undefined;
     const restricted = await signupsRestricted();
-    const codes = restricted
-        ? await db
-              .select()
-              .from(invites)
-              .where(isNull(invites.usedAt))
-              .orderBy(desc(invites.id))
-        : [];
+    const codes = restricted ? await listInvites() : [];
 
     return c.render(
         <>
@@ -335,65 +302,44 @@ adminRouter.get("/", async (c) => {
     );
 });
 
+const backParam = (body: Record<string, unknown>) =>
+    typeof body.back === "string" && body.back.startsWith("?") ? body.back : "";
+
 adminRouter.post("/signups", async (c) => {
-    await setSignupsRestricted(!(await signupsRestricted()));
+    await toggleSignups();
     return c.redirect("/admin", 303);
 });
 
 adminRouter.post("/invites", async (c) => {
-    await db.insert(invites).values({ code: nanoid(10) });
+    await createInvite();
     return c.redirect("/admin", 303);
 });
 
 adminRouter.post("/invites/:id/revoke", async (c) => {
-    const id = Number(c.req.param("id"));
-
-    // only unused codes: a used one keeps its usedBy history
-    await db
-        .delete(invites)
-        .where(and(eq(invites.id, id), isNull(invites.usedAt)));
-
+    await revokeInvite(Number(c.req.param("id")));
     return c.redirect("/admin", 303);
 });
 
 adminRouter.post("/quota/:id", async (c) => {
-    const id = Number(c.req.param("id"));
     const body = await c.req.parseBody();
-    const back =
-        typeof body.back === "string" && body.back.startsWith("?")
-            ? body.back
-            : "";
+    await setQuota(Number(c.req.param("id")), body.quota);
 
-    const mb = Number(body.quota);
-    const storageQuota =
-        typeof body.quota === "string" &&
-        body.quota.trim() !== "" &&
-        Number.isFinite(mb) &&
-        mb > 0
-            ? Math.round(mb * 1024 * 1024)
-            : null;
+    return c.redirect(`/admin${backParam(body)}`, 303);
+});
 
-    await db
-        .update(users)
-        .set({ storageQuota })
-        .where(eq(users.id, id));
+adminRouter.post("/text-limit/:id", async (c) => {
+    const body = await c.req.parseBody();
+    await setTextLimit(Number(c.req.param("id")), body.limit);
 
-    return c.redirect(`/admin${back}`, 303);
+    return c.redirect(`/admin${backParam(body)}`, 303);
 });
 
 adminRouter.post("/delete-all/:kind/:id", async (c) => {
-    const kind = c.req.param("kind");
-    const id = Number(c.req.param("id"));
     const body = await c.req.parseBody();
-    const back =
-        typeof body.back === "string" && body.back.startsWith("?")
-            ? body.back
-            : "";
+    const back = backParam(body);
 
     try {
-        if (kind === "files") await deleteAllFiles(id);
-        else if (kind === "texts") await deleteAllTexts(id);
-        else return c.notFound();
+        await deleteUserContent(c.req.param("kind"), Number(c.req.param("id")));
     } catch (error) {
         if (error instanceof HttpError) {
             return c.render(
@@ -411,51 +357,13 @@ adminRouter.post("/delete-all/:kind/:id", async (c) => {
     return c.redirect(`/admin${back}`, 303);
 });
 
-adminRouter.post("/text-limit/:id", async (c) => {
-    const id = Number(c.req.param("id"));
-    const body = await c.req.parseBody();
-    const back =
-        typeof body.back === "string" && body.back.startsWith("?")
-            ? body.back
-            : "";
-
-    const limit = Number(body.limit);
-    const textLimit =
-        typeof body.limit === "string" &&
-        body.limit.trim() !== "" &&
-        Number.isFinite(limit) &&
-        limit > 0
-            ? Math.round(limit)
-            : null;
-
-    await db.update(users).set({ textLimit }).where(eq(users.id, id));
-
-    return c.redirect(`/admin${back}`, 303);
-});
-
 adminRouter.post("/block/:id", async (c) => {
-    const id = Number(c.req.param("id"));
-    // stay on the same search/page after the action
     const body = await c.req.parseBody();
-    const back =
-        typeof body.back === "string" && body.back.startsWith("?")
-            ? body.back
-            : "";
-    const done = () => c.redirect(`/admin${back}`, 303);
+    await toggleBlock(
+        c.get("jwtPayload")!.id,
+        Number(c.req.param("id")),
+    );
 
-    if (id === c.get("jwtPayload")?.id) {
-        return done();
-    }
-
-    const user = await db.select().from(users).where(eq(users.id, id)).get();
-    if (!user) {
-        return done();
-    }
-
-    await db
-        .update(users)
-        .set({ blockedAt: user.blockedAt ? null : Date.now() })
-        .where(eq(users.id, id));
-
-    return done();
+    // stay on the same search/page after the action
+    return c.redirect(`/admin${backParam(body)}`, 303);
 });

@@ -1,13 +1,20 @@
 import { Hono } from "hono";
-import { sign, verify } from "hono/jwt";
-import { eq, and, isNull } from "drizzle-orm";
+import { verify } from "hono/jwt";
+import { eq } from "drizzle-orm";
 import * as argon2 from "argon2";
 import { db } from "./db/db";
-import { invites, users } from "./db/schema";
-import { signupsRestricted } from "./helper";
+import { users } from "./db/schema";
+import { HttpError, signupsRestricted } from "./helper";
 import { setCookie, deleteCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
-import { generateCaptcha, isCaptchaValid } from "./captcha";
+import { generateCaptcha } from "./captcha";
+import {
+    jwtSecret,
+    loginUser,
+    registerUser,
+    sessionSeconds,
+    signToken,
+} from "./account";
 
 export const authRouter = new Hono();
 
@@ -68,84 +75,20 @@ authRouter.get("/signup", async (c) => {
 // Signup handler
 authRouter.post("/signup", async (c) => {
     const body = await c.req.parseBody();
-    const { name, email, password, captchaId, captchaText } = body as Record<
-        string,
-        string
-    >;
 
-    const isValid = await isCaptchaValid(captchaId, captchaText);
-    if (!isValid) {
-        return c.render(
-            <article>
-                <h2>Invalid or expired captcha</h2>
-                <a href="/auth/signup">Try again</a>
-            </article>,
-            400,
-        );
-    }
-
-    const existingUser = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, email))
-        .get();
-
-    if (existingUser) {
-        return c.render(
-            <article>
-                <h2>Email already exists</h2>
-                <a href="/auth/signup">Try again</a>
-            </article>,
-            400,
-        );
-    }
-
-    let invite: typeof invites.$inferSelect | undefined;
-    if (await signupsRestricted()) {
-        const code = (body as Record<string, string>).inviteCode?.trim();
-        invite = code
-            ? await db
-                  .select()
-                  .from(invites)
-                  .where(eq(invites.code, code))
-                  .get()
-            : undefined;
-
-        if (!invite || invite.usedAt) {
+    try {
+        await registerUser(body);
+    } catch (error) {
+        if (error instanceof HttpError) {
             return c.render(
                 <article>
-                    <h2>Invalid or used invite code</h2>
+                    <h2>{error.message}</h2>
                     <a href="/auth/signup">Try again</a>
                 </article>,
-                400,
+                error.status,
             );
         }
-    }
-
-    const hash = await argon2.hash(password);
-    const [created] = await db
-        .insert(users)
-        .values({ name, email, password: hash })
-        .returning();
-
-    if (invite) {
-        // mark atomically so the same code can't be used twice concurrently
-        const marked = await db
-            .update(invites)
-            .set({ usedAt: Date.now(), usedBy: created.id })
-            .where(and(eq(invites.id, invite.id), isNull(invites.usedAt)))
-            .returning();
-
-        if (marked.length === 0) {
-            await db.delete(users).where(eq(users.id, created.id));
-            return c.render(
-                <article>
-                    <h2>Invalid or used invite code</h2>
-                    <a href="/auth/signup">Try again</a>
-                </article>,
-                400,
-            );
-        }
+        throw error;
     }
 
     return c.render(
@@ -201,69 +144,34 @@ authRouter.get("/login", async (c) => {
     );
 });
 
-if (!process.env.JWT_SECRET) {
-    throw new Error("JWT_SECRET is not set");
-}
-export const jwtSecret = process.env.JWT_SECRET;
-
-// token and cookie expire together
-const sessionSeconds = 60 * 60 * 24 * 7;
-
-const signToken = (id: number) =>
-    sign({ id, exp: Math.floor(Date.now() / 1000) + sessionSeconds }, jwtSecret);
-
 // Login handler
 authRouter.post("/login", async (c) => {
     const body = await c.req.parseBody();
-    const { email, password, captchaId, captchaText } = body as Record<
-        string,
-        string
-    >;
 
-    const isValid = await isCaptchaValid(captchaId, captchaText);
-    if (!isValid) {
-        return c.render(
-            <article>
-                <h2>Invalid or expired captcha</h2>
-                <a href="/auth/login">Try again</a>
-            </article>,
-            400,
-        );
+    try {
+        const user = await loginUser(body);
+
+        setCookie(c, "token", await signToken(user.id), {
+            expires: new Date(Date.now() + sessionSeconds * 1000),
+            secure: true,
+            sameSite: "None",
+            httpOnly: true,
+        });
+        return c.redirect("/", 301);
+    } catch (error) {
+        if (error instanceof HttpError) {
+            return c.render(
+                <article>
+                    <h2>{error.message}</h2>
+                    {error.status !== 403 && (
+                        <a href="/auth/login">Try again</a>
+                    )}
+                </article>,
+                error.status,
+            );
+        }
+        throw error;
     }
-
-    const user = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, email))
-        .get();
-    if (!user || !(await argon2.verify(user.password, password))) {
-        return c.render(
-            <article>
-                <h2>Invalid email or password</h2>
-                <a href="/auth/login">Try again</a>
-            </article>,
-            401,
-        );
-    }
-
-    if (user.blockedAt) {
-        return c.render(
-            <article>
-                <h2>Your account has been blocked</h2>
-            </article>,
-            403,
-        );
-    }
-
-    const token = await signToken(user.id);
-
-    setCookie(c, "token", token, {
-        expires: new Date(Date.now() + sessionSeconds * 1000),
-        secure: true,
-        sameSite: "None",
-        httpOnly: true,
-    });
-    return c.redirect("/", 301);
 });
 
 authRouter.get("/logout", (c) => {
@@ -308,24 +216,37 @@ export const htmlAuth = createMiddleware(async (c, next) => {
     await next();
 });
 
+const jsonSession = async (c: any) => {
+    const token = c.req.header("Authorization")?.split("Bearer ")[1];
+    if (!token) return c.json({ error: "No token" }, 401);
+
+    const user = await userFromToken(token);
+    if (!user) return c.json({ error: "Invalid token" }, 401);
+    if (user.blockedAt) return c.json({ error: "Account blocked" }, 403);
+
+    return user;
+};
+
 export const jsonAuth = createMiddleware(async (c, next) => {
     if (skipAuth) return await next();
 
-    const token = c.req.header("Authorization")?.split("Bearer ")[1];
+    const session = await jsonSession(c);
+    if (session instanceof Response) return session;
 
-    if (!token) {
-        return c.json({ error: "No token" }, 401);
+    c.set("jwtPayload", { id: session.id });
+    await next();
+});
+
+export const adminJson = createMiddleware(async (c, next) => {
+    if (skipAuth) return await next();
+
+    const session = await jsonSession(c);
+    if (session instanceof Response) return session;
+    if (session.role !== "admin") {
+        return c.json({ error: "Forbidden" }, 403);
     }
 
-    const user = await userFromToken(token);
-    if (!user) {
-        return c.json({ error: "Invalid token" }, 401);
-    }
-    if (user.blockedAt) {
-        return c.json({ error: "Account blocked" }, 403);
-    }
-
-    c.set("jwtPayload", { id: user.id });
+    c.set("jwtPayload", { id: session.id });
     await next();
 });
 

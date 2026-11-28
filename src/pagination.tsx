@@ -1,4 +1,4 @@
-export const PAGE_SIZE = 20;
+export const PAGE_SIZE = 2;
 
 // 1-based; missing or junk falls back to the first page
 export function pageParam(c: any, key: string) {

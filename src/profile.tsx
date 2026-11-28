@@ -1,20 +1,18 @@
 import { Hono } from "hono";
-import { eq, ne, and, sql, desc, count, like } from "drizzle-orm";
-import * as fs from "fs/promises";
-import * as argon2 from "argon2";
+import { eq } from "drizzle-orm";
 import { db } from "./db/db";
-import { files, texts, users } from "./db/schema";
+import { users } from "./db/schema";
 import { htmlAuth } from "./auth";
+import { deleteAllFiles, formatSize, HttpError } from "./helper";
 import {
-    defaultStorageQuota,
-    defaultTextLimit,
-    deleteAllFiles,
-    formatSize,
-    HttpError,
-    storageUsed,
-} from "./helper";
-import { ContentfulStatusCode } from "hono/utils/http-status";
-import { PAGE_SIZE, Pager, pageCount, pageParam } from "./pagination";
+    accountSummary,
+    deleteOwnFile,
+    deleteOwnText,
+    listUserFiles,
+    listUserTexts,
+    updateAccount,
+} from "./account";
+import { Pager, pageParam } from "./pagination";
 //@ts-ignore
 import { formatDatetime } from "../static/helper";
 
@@ -89,65 +87,22 @@ profileRouter.get("/files", async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 
-    const used = await storageUsed(user.id);
-    const quota = user.storageQuota ?? defaultStorageQuota;
-    const textLimit = user.textLimit ?? defaultTextLimit;
-
+    const summary = await accountSummary(user);
     const q = c.req.query("q")?.trim() || undefined;
-    const filesFilter = and(
-        eq(files.userId, user.id),
-        q ? like(files.filename, `%${q}%`) : undefined,
-    );
 
-    const filesTotal = Number(
-        (
-            await db
-                .select({ n: count() })
-                .from(files)
-                .where(filesFilter)
-        ).at(0)?.n ?? 0,
-    );
-    const filesPages = pageCount(filesTotal);
-    const filesPage = Math.min(pageParam(c, "page"), filesPages);
-
-    // delete-all is page-level, so it shouldn't disappear while searching
-    const filesOwned = q
-        ? Number(
-              (
-                  await db
-                      .select({ n: count() })
-                      .from(files)
-                      .where(eq(files.userId, user.id))
-              ).at(0)?.n ?? 0,
-          )
-        : filesTotal;
-
-    const rows = await db
-        .select()
-        .from(files)
-        .where(filesFilter)
-        .orderBy(desc(files.uploadedAt))
-        .limit(PAGE_SIZE)
-        .offset((filesPage - 1) * PAGE_SIZE);
-
-    const textsTotal = Number(
-        (
-            await db
-                .select({ n: count() })
-                .from(texts)
-                .where(eq(texts.userId, user.id))
-        ).at(0)?.n ?? 0,
-    );
-    const textsPages = pageCount(textsTotal);
-    const textsPage = Math.min(pageParam(c, "tpage"), textsPages);
-
-    const savedTexts = await db
-        .select()
-        .from(texts)
-        .where(eq(texts.userId, user.id))
-        .orderBy(desc(texts.createdAt))
-        .limit(PAGE_SIZE)
-        .offset((textsPage - 1) * PAGE_SIZE);
+    const {
+        rows,
+        total: filesTotal,
+        owned: filesOwned,
+        page: filesPage,
+        pages: filesPages,
+    } = await listUserFiles(user.id, pageParam(c, "page"), q);
+    const {
+        rows: savedTexts,
+        total: textsTotal,
+        page: textsPage,
+        pages: textsPages,
+    } = await listUserTexts(user.id, pageParam(c, "tpage"));
 
     return c.render(
         <>
@@ -155,8 +110,10 @@ profileRouter.get("/files", async (c) => {
                 <h4>My files</h4>
                 <p>
                     <strong>
-                        Storage: {formatSize(used)} of{" "}
-                        {quota === Infinity ? "unlimited" : formatSize(quota)}{" "}
+                        Storage: {formatSize(summary.storageUsed)} of{" "}
+                        {summary.storageQuota === Infinity
+                            ? "unlimited"
+                            : formatSize(summary.storageQuota)}{" "}
                         used
                     </strong>
                 </p>
@@ -268,7 +225,9 @@ profileRouter.get("/files", async (c) => {
                 <p>
                     <strong>
                         Texts: {textsTotal} of{" "}
-                        {textLimit === Infinity ? "unlimited" : textLimit}
+                        {summary.textLimit === Infinity
+                            ? "unlimited"
+                            : summary.textLimit}
                     </strong>
                 </p>
                 {savedTexts.length === 0 ? (
@@ -367,10 +326,7 @@ profileRouter.post("/texts/:id/delete", async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 
-    const id = Number(c.req.param("id"));
-    await db
-        .delete(texts)
-        .where(and(eq(texts.id, id), eq(texts.userId, user.id)));
+    await deleteOwnText(user.id, Number(c.req.param("id")));
 
     return c.redirect("/profile/files", 303);
 });
@@ -379,35 +335,20 @@ profileRouter.post("/files/:id/delete", async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 
-    const id = Number(c.req.param("id"));
-    const file = await db
-        .select()
-        .from(files)
-        .where(and(eq(files.id, id), eq(files.userId, user.id)))
-        .get();
-
-    if (file) {
-        try {
-            await fs.unlink(file.storagePath);
-        } catch (error) {
-            // already gone from disk: safe to drop the row
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-                console.error(error);
-                return c.render(
-                    <article class="card">
-                        <h4>Could not delete file</h4>
-                        <p>
-                            {file.filename} could not be removed, nothing was
-                            deleted.
-                        </p>
-                        <a href="/profile/files">Back to files</a>
-                    </article>,
-                    500,
-                );
-            }
+    try {
+        await deleteOwnFile(user.id, Number(c.req.param("id")));
+    } catch (error) {
+        if (error instanceof HttpError) {
+            return c.render(
+                <article class="card">
+                    <h4>Could not delete file</h4>
+                    <p>{error.message}, nothing was deleted.</p>
+                    <a href="/profile/files">Back to files</a>
+                </article>,
+                500,
+            );
         }
-
-        await db.delete(files).where(eq(files.id, file.id));
+        throw error;
     }
 
     return c.redirect("/profile/files", 303);
@@ -425,54 +366,22 @@ profileRouter.post("/", async (c) => {
     if (!user) return c.redirect("/auth/login", 302);
 
     const body = (await c.req.parseBody()) as Record<string, string>;
-    const name = body.name?.trim() || user.name;
-    const typedEmail = body.email?.trim() || user.email;
-    // same email (any casing) or empty = not changed
-    const changingEmail = typedEmail.toLowerCase() !== user.email.toLowerCase();
-    const email = changingEmail ? typedEmail : user.email;
-    const newPassword = body.newPassword ?? "";
-    const currentPassword = body.currentPassword ?? "";
 
-    const fail = (error: string, status: ContentfulStatusCode = 400) =>
-        c.render(
-            <ProfileForm name={name} email={email} error={error} />,
-            status,
-        );
-
-    const changingPassword = newPassword.length > 0;
-
-    if (changingEmail || changingPassword) {
-        if (!(await argon2.verify(user.password, currentPassword))) {
-            return fail("Current password is incorrect", 403);
+    try {
+        await updateAccount(user, body);
+    } catch (error) {
+        if (error instanceof HttpError) {
+            return c.render(
+                <ProfileForm
+                    name={body.name?.trim() || user.name}
+                    email={body.email?.trim() || user.email}
+                    error={error.message}
+                />,
+                error.status,
+            );
         }
+        throw error;
     }
-
-    if (changingEmail) {
-        const taken = await db
-            .select()
-            .from(users)
-            .where(
-                and(
-                    sql`lower(${users.email}) = ${email.toLowerCase()}`,
-                    ne(users.id, user.id),
-                ),
-            )
-            .get();
-        if (taken) {
-            return fail("Email already exists");
-        }
-    }
-
-    await db
-        .update(users)
-        .set({
-            name,
-            email,
-            ...(changingPassword && {
-                password: await argon2.hash(newPassword),
-            }),
-        })
-        .where(eq(users.id, user.id));
 
     return c.render(
         <p class="result">

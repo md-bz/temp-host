@@ -4,9 +4,7 @@ import QRCode from "qrcode";
 import { api } from "./api";
 import { Layout } from "./components/Layout";
 import { serveStatic } from "hono/bun";
-import * as argon2 from "argon2";
 import {
-    fileAccessToken,
     getFileInfo,
     getText,
     HttpError,
@@ -24,7 +22,8 @@ import { adminRouter } from "./admin";
 import { profileRouter } from "./profile";
 import { limiter } from "./ratelimter";
 import { secureHeaders } from "hono/secure-headers";
-import { generateCaptcha, isCaptchaValid } from "./captcha";
+import { generateCaptcha } from "./captcha";
+import { unlockFile, unlockText } from "./account";
 
 const app = new Hono();
 
@@ -68,6 +67,62 @@ app.route("/profile", profileRouter);
 
 app.use("/static/*", serveStatic({ root: "./" }));
 
+const apiRoutes: [string, [string, string][]][] = [
+    [
+        "Auth",
+        [
+            ["GET /api/auth/captcha", "captcha image (data URL) for the flows below"],
+            ["POST /api/auth/signup", "name, email, password, captchaId, captchaText (+ inviteCode when restricted)"],
+            ["POST /api/auth/login", "returns a token for the Authorization header"],
+            ["POST /api/auth/logout", "clears the session cookie"],
+        ],
+    ],
+    [
+        "Files",
+        [
+            ["POST /api/file", "auth + rate limit; file, age, downloadCount, password"],
+            ["GET /api/file/:id/info", "filename, size, downloads, expiresAt, locked"],
+            ["POST /api/file/:id", "unlock a protected file: password, captchaId, captchaText"],
+            ["GET /api/file/:id", "download (add ?access=<token> for protected files)"],
+            ["DELETE /api/file/:id", "auth; delete one of your files (share url or id)"],
+        ],
+    ],
+    [
+        "Texts",
+        [
+            ["POST /api/text", "auth + rate limit; content, age, password"],
+            ["GET /api/text/:id", "text content, 401 when password protected"],
+            ["POST /api/text/:id", "unlock a protected text: password, captchaId, captchaText"],
+            ["DELETE /api/text/:id", "auth; delete one of your texts (share url or id)"],
+        ],
+    ],
+    [
+        "Account",
+        [
+            ["GET /api/me", "profile, storage usage/quota, text count/limit"],
+            ["POST /api/me", "name, email, newPassword, currentPassword"],
+            ["GET /api/me/files?q=&page=", "your files, searchable by filename"],
+            ["GET /api/me/texts?page=", "your saved texts"],
+            ["DELETE /api/me/files", "delete all your files"],
+        ],
+    ],
+    [
+        "Admin",
+        [
+            ["GET /api/admin/users?q=&page=", "users with usage and limits"],
+            ["POST /api/admin/users/:id/block", "toggle block"],
+            ["POST /api/admin/users/:id/quota", "storage quota in MB (empty = default)"],
+            ["POST /api/admin/users/:id/text-limit", "text limit (empty = default)"],
+            ["DELETE /api/admin/users/:id/files", "delete all of a user's files"],
+            ["DELETE /api/admin/users/:id/texts", "delete all of a user's texts"],
+            ["POST /api/admin/signups", "toggle restricted signups"],
+            ["GET /api/admin/invites", "unused invite codes"],
+            ["POST /api/admin/invites", "create an invite code"],
+            ["DELETE /api/admin/invites/:id", "revoke an unused invite code"],
+        ],
+    ],
+];
+
 // Api docs
 app.get("/api", htmlAuth, async (c) => {
     const token = c.req
@@ -83,26 +138,35 @@ app.get("/api", htmlAuth, async (c) => {
             <h2>API</h2>
             <p>you need to set Authorization header with Bearer token:</p>
             <p>Authorization: Bearer {token}</p>
-            <h3>API routes:</h3>
-            <ul>
-                <li>
-                    <p>POST /api/file</p>
-                    <p>needs Auth, is rate limited</p>
-                    <p>can use age as part of form data for expiration</p>
-                    <p>optional password form field protects the link</p>
-                    <code>
-                        curl -X POST "{url}/api/file" --header "Content-Type:
-                        multipart/form-data" --header "Authorization: Bearer{" "}
-                        {token}" --form "file=@/path/to/file" --form "age=1d"
-                    </code>
-                </li>
-                <li>
-                    <p>GET /api/file/:id</p>
-                    <p>no auth/rate limit</p>
-                    <code>wget --content-disposition {url}/api/file/id</code>
-                </li>
-            </ul>
-        </article>
+            <p>
+                Bodies can be JSON or form data. Errors are{" "}
+                <code>{`{ "error": "..." }`}</code> with the matching status.
+            </p>
+            {apiRoutes.map(([group, routes]) => (
+                <>
+                    <h3>{group}</h3>
+                    <ul>
+                        {routes.map(([route, note]) => (
+                            <li>
+                                <code>{route}</code> — {note}
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            ))}
+            <p>
+                <code>
+                    curl -X POST "{url}/api/file" --header "Content-Type:
+                    multipart/form-data" --header "Authorization: Bearer{" "}
+                    {token}" --form "file=@/path/to/file" --form "age=1d"
+                </code>
+            </p>
+            <p>
+                <code>
+                    wget --content-disposition {url}/api/file/id
+                </code>
+            </p>
+        </article>,
     );
 });
 
@@ -336,31 +400,23 @@ app.post("/file/:id", async (c) => {
     const id = c.req.param("id");
 
     try {
-        const file = await getFileInfo(id);
-        if (!file.password) return c.redirect(`/file/${id}`, 303);
-
-        const body = await c.req.parseBody();
-        const password = body["password"] as string;
-
-        // captcha first: every attempt needs a fresh one, so guessing can't be scripted
-        const validCaptcha = await isCaptchaValid(
-            body["captchaId"] as string,
-            body["captchaText"] as string,
+        const { file, access } = await unlockFile(
+            id,
+            await c.req.parseBody(),
         );
-        if (!validCaptcha) return renderPasswordForm(c, "Wrong captcha");
-
-        if (!(await argon2.verify(file.password, password ?? ""))) {
-            return renderPasswordForm(c, "Wrong password");
-        }
+        if (!access) return c.redirect(`/file/${id}`, 303);
 
         return c.render(
             <FileInfo
                 file={file}
-                downloadUrl={`/api/file/${id}?access=${await fileAccessToken(file.url)}`}
-            />
+                downloadUrl={`/api/file/${id}?access=${access}`}
+            />,
         );
     } catch (error) {
         if (error instanceof HttpError) {
+            if (error.status === 403) {
+                return renderPasswordForm(c, error.message);
+            }
             return c.render(<p>{error.message}</p>, error.status);
         }
         return c.render(<p>Something went wrong</p>, 500);
@@ -428,25 +484,15 @@ app.post("/text/:id", async (c) => {
     const id = c.req.param("id");
 
     try {
-        const text = await getText(id);
+        const text = await unlockText(id, await c.req.parseBody());
         if (!text.password) return c.redirect(`/text/${id}`, 303);
-
-        const body = await c.req.parseBody();
-        const password = body["password"] as string;
-
-        const validCaptcha = await isCaptchaValid(
-            body["captchaId"] as string,
-            body["captchaText"] as string,
-        );
-        if (!validCaptcha) return renderPasswordForm(c, "Wrong captcha");
-
-        if (!(await argon2.verify(text.password, password ?? ""))) {
-            return renderPasswordForm(c, "Wrong password");
-        }
 
         return c.render(<TextContent text={text} />);
     } catch (error) {
         if (error instanceof HttpError) {
+            if (error.status === 403) {
+                return renderPasswordForm(c, error.message);
+            }
             return c.render(<p>{error.message}</p>, error.status);
         }
         return c.render(<p>Something went wrong</p>, 500);
