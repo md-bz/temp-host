@@ -13,6 +13,14 @@ import {
     updateAccount,
 } from "./account";
 import { Pager, pageParam } from "./pagination";
+import {
+    filesQuery,
+    htmlForm,
+    htmlParam,
+    htmlQuery,
+    idParam,
+    profileSchema,
+} from "./validation";
 //@ts-ignore
 import { formatDatetime } from "../static/helper";
 
@@ -83,7 +91,7 @@ async function currentUser(c: any) {
         .get();
 }
 
-profileRouter.get("/files", async (c) => {
+profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 
@@ -322,7 +330,7 @@ profileRouter.post("/files/delete-all", async (c) => {
     return c.redirect("/profile/files", 303);
 });
 
-profileRouter.post("/texts/:id/delete", async (c) => {
+profileRouter.post("/texts/:id/delete", htmlParam(idParam), async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 
@@ -331,7 +339,7 @@ profileRouter.post("/texts/:id/delete", async (c) => {
     return c.redirect("/profile/files", 303);
 });
 
-profileRouter.post("/files/:id/delete", async (c) => {
+profileRouter.post("/files/:id/delete", htmlParam(idParam), async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 
@@ -361,7 +369,7 @@ profileRouter.get("/", async (c) => {
     return c.render(<ProfileForm name={user.name} email={user.email} />);
 });
 
-profileRouter.post("/", async (c) => {
+profileRouter.post("/", htmlForm(profileSchema), async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 

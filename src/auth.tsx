@@ -15,6 +15,7 @@ import {
     sessionSeconds,
     signToken,
 } from "./account";
+import { htmlForm, loginSchema, signupSchema } from "./validation";
 
 export const authRouter = new Hono();
 
@@ -73,7 +74,7 @@ authRouter.get("/signup", async (c) => {
 });
 
 // Signup handler
-authRouter.post("/signup", async (c) => {
+authRouter.post("/signup", htmlForm(signupSchema), async (c) => {
     const body = await c.req.parseBody();
 
     try {
@@ -145,7 +146,7 @@ authRouter.get("/login", async (c) => {
 });
 
 // Login handler
-authRouter.post("/login", async (c) => {
+authRouter.post("/login", htmlForm(loginSchema), async (c) => {
     const body = await c.req.parseBody();
 
     try {

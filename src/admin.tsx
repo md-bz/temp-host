@@ -19,12 +19,23 @@ import {
     toggleSignups,
 } from "./account";
 import { Pager, pageParam } from "./pagination";
+import {
+    backForm,
+    htmlForm,
+    htmlParam,
+    htmlQuery,
+    idParam,
+    kindParam,
+    searchQuery,
+    textLimitForm,
+    quotaForm,
+} from "./validation";
 
 export const adminRouter = new Hono();
 
 adminRouter.use("*", adminAuth);
 
-adminRouter.get("/", async (c) => {
+adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
     const q = c.req.query("q")?.trim() || undefined;
     const { rows, page, pages } = await listUsers(q, pageParam(c, "page"));
 
@@ -315,26 +326,38 @@ adminRouter.post("/invites", async (c) => {
     return c.redirect("/admin", 303);
 });
 
-adminRouter.post("/invites/:id/revoke", async (c) => {
+adminRouter.post("/invites/:id/revoke", htmlParam(idParam), async (c) => {
     await revokeInvite(Number(c.req.param("id")));
     return c.redirect("/admin", 303);
 });
 
-adminRouter.post("/quota/:id", async (c) => {
+adminRouter.post(
+    "/quota/:id",
+    htmlParam(idParam),
+    htmlForm(quotaForm),
+    async (c) => {
     const body = await c.req.parseBody();
     await setQuota(Number(c.req.param("id")), body.quota);
 
     return c.redirect(`/admin${backParam(body)}`, 303);
 });
 
-adminRouter.post("/text-limit/:id", async (c) => {
+adminRouter.post(
+    "/text-limit/:id",
+    htmlParam(idParam),
+    htmlForm(textLimitForm),
+    async (c) => {
     const body = await c.req.parseBody();
     await setTextLimit(Number(c.req.param("id")), body.limit);
 
     return c.redirect(`/admin${backParam(body)}`, 303);
 });
 
-adminRouter.post("/delete-all/:kind/:id", async (c) => {
+adminRouter.post(
+    "/delete-all/:kind/:id",
+    htmlParam(kindParam),
+    htmlForm(backForm),
+    async (c) => {
     const body = await c.req.parseBody();
     const back = backParam(body);
 
@@ -357,7 +380,11 @@ adminRouter.post("/delete-all/:kind/:id", async (c) => {
     return c.redirect(`/admin${back}`, 303);
 });
 
-adminRouter.post("/block/:id", async (c) => {
+adminRouter.post(
+    "/block/:id",
+    htmlParam(idParam),
+    htmlForm(backForm),
+    async (c) => {
     const body = await c.req.parseBody();
     await toggleBlock(
         c.get("jwtPayload")!.id,

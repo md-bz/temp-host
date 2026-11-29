@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { deleteCookie } from "hono/cookie";
 import {
     accountSummary,
@@ -39,8 +40,36 @@ import {
 } from "./helper";
 import { pageParam } from "./pagination";
 import { limiter } from "./ratelimter";
+import {
+    accessQuery,
+    apiBody,
+    apiParam,
+    apiQuery,
+    idParam,
+    loginSchema,
+    profileSchema,
+    quotaJson,
+    searchQuery,
+    shareFileSchema,
+    shareParam,
+    shareTextSchema,
+    signupSchema,
+    textLimitJson,
+    textPageQuery,
+    unlockSchema,
+    validBody,
+} from "./validation";
 
 export const api = new Hono();
+
+// validation failures (e.g. malformed JSON) are thrown before the route handler
+api.onError((error, c) => {
+    if (error instanceof HTTPException) {
+        return c.json({ error: error.message }, error.status);
+    }
+    console.error(error);
+    return c.json({ error: "something went wrong" }, 500);
+});
 
 const json =
     (handler: (c: any) => Promise<Response>) => async (c: any) => {
@@ -54,24 +83,6 @@ const json =
             return c.json({ error: "something went wrong" }, 500);
         }
     };
-
-// JSON clients send JSON, curl and forms send form data
-async function body(c: any): Promise<Record<string, unknown>> {
-    if (c.req.header("Content-Type")?.includes("application/json")) {
-        try {
-            return await c.req.json();
-        } catch {
-            throw new HttpError("invalid json body", 400);
-        }
-    }
-    return await c.req.parseBody();
-}
-
-const idParam = (c: any) => {
-    const id = Number(c.req.param("id"));
-    if (!Number.isInteger(id)) throw new HttpError("not found", 404);
-    return id;
-};
 
 const userJson = (user: {
     id: number;
@@ -100,16 +111,18 @@ api.get(
 
 api.post(
     "/auth/signup",
+    apiBody(signupSchema),
     json(async (c) => {
-        const user = await registerUser(await body(c));
+        const user = await registerUser(validBody(c));
         return c.json({ user: userJson(user) }, 201);
     }),
 );
 
 api.post(
     "/auth/login",
+    apiBody(loginSchema),
     json(async (c) => {
-        const user = await loginUser(await body(c));
+        const user = await loginUser(validBody(c));
         return c.json({ token: await signToken(user.id), user: userJson(user) });
     }),
 );
@@ -128,9 +141,10 @@ api.post(
     "/file",
     jsonAuth,
     limiter("json"),
+    apiBody(shareFileSchema),
     json(async (c) => {
         const url = await saveFile(
-            (await body(c)) as Record<string, string | File>,
+            validBody(c) as Record<string, string | File>,
             c.get("jwtPayload")?.id,
         );
         return c.json({ url });
@@ -139,6 +153,7 @@ api.post(
 
 api.get(
     "/file/:id/info",
+    apiParam(shareParam),
     json(async (c) => {
         const file = await getFileInfo(c.req.param("id"));
         return c.json({
@@ -155,14 +170,21 @@ api.get(
 // the password-protected counterpart of GET /file/:id
 api.post(
     "/file/:id",
+    apiParam(shareParam),
+    apiBody(unlockSchema),
     json(async (c) => {
-        const { access } = await unlockFile(c.req.param("id"), await body(c));
+        const { access } = await unlockFile(
+            c.req.param("id"),
+            validBody(c),
+        );
         return c.json({ access });
     }),
 );
 
 api.get(
     "/file/:id",
+    apiParam(shareParam),
+    apiQuery(accessQuery),
     json(async (c) => {
         const { data, filename } = await getFile(
             c.req.param("id"),
@@ -178,6 +200,7 @@ api.get(
 api.delete(
     "/file/:id",
     jsonAuth,
+    apiParam(shareParam),
     json(async (c) => {
         const deleted = await deleteOwnFile(
             c.get("jwtPayload")!.id,
@@ -194,9 +217,10 @@ api.post(
     "/text",
     jsonAuth,
     limiter("json"),
+    apiBody(shareTextSchema),
     json(async (c) => {
         const url = await saveText(
-            (await body(c)) as Record<string, string | File>,
+            validBody(c) as Record<string, string | File>,
             c.get("jwtPayload")?.id,
         );
         return c.json({ url });
@@ -205,6 +229,7 @@ api.post(
 
 api.get(
     "/text/:id",
+    apiParam(shareParam),
     json(async (c) => {
         const text = await getText(c.req.param("id"));
         if (text.password) throw new HttpError("password required", 401);
@@ -215,8 +240,10 @@ api.get(
 // the password-protected counterpart of GET /text/:id
 api.post(
     "/text/:id",
+    apiParam(shareParam),
+    apiBody(unlockSchema),
     json(async (c) => {
-        const text = await unlockText(c.req.param("id"), await body(c));
+        const text = await unlockText(c.req.param("id"), validBody(c));
         return c.json({ content: text.content, expiresAt: text.expiresAt });
     }),
 );
@@ -224,6 +251,7 @@ api.post(
 api.delete(
     "/text/:id",
     jsonAuth,
+    apiParam(shareParam),
     json(async (c) => {
         const deleted = await deleteOwnText(
             c.get("jwtPayload")!.id,
@@ -256,11 +284,12 @@ api.get(
 api.post(
     "/me",
     jsonAuth,
+    apiBody(profileSchema),
     json(async (c) => {
         const user = await getUser(c.get("jwtPayload")!.id);
         if (!user) throw new HttpError("user not found", 404);
 
-        const updated = await updateAccount(user, await body(c));
+        const updated = await updateAccount(user, validBody(c));
         return c.json({ user: userJson(updated) });
     }),
 );
@@ -268,6 +297,7 @@ api.post(
 api.get(
     "/me/files",
     jsonAuth,
+    apiQuery(searchQuery),
     json(async (c) => {
         const q = c.req.query("q")?.trim() || undefined;
         const { rows, page, pages, total, owned } = await listUserFiles(
@@ -298,6 +328,7 @@ api.get(
 api.get(
     "/me/texts",
     jsonAuth,
+    apiQuery(textPageQuery),
     json(async (c) => {
         const { rows, page, pages, total } = await listUserTexts(
             c.get("jwtPayload")!.id,
@@ -334,6 +365,7 @@ api.delete(
 api.get(
     "/admin/users",
     adminJson,
+    apiQuery(searchQuery),
     json(async (c) => {
         const q = c.req.query("q")?.trim() || undefined;
         const { rows, page, pages, total } = await listUsers(
@@ -368,9 +400,10 @@ api.get(
 api.post(
     "/admin/users/:id/block",
     adminJson,
+    apiParam(idParam),
     json(async (c) => {
         const actor = c.get("jwtPayload")!.id;
-        const id = idParam(c);
+        const id = Number(c.req.param("id"));
         if (id === actor) throw new HttpError("cannot block yourself", 400);
 
         const blocked = await toggleBlock(actor, id);
@@ -382,34 +415,54 @@ api.post(
 api.post(
     "/admin/users/:id/quota",
     adminJson,
+    apiParam(idParam),
+    apiBody(quotaJson),
     json(async (c) => {
-        const { mb } = await body(c);
-        return c.json({ storageQuota: await setQuota(idParam(c), mb) });
+        const { mb } = validBody(c);
+        return c.json({
+            storageQuota: await setQuota(Number(c.req.param("id")), mb),
+        });
     }),
 );
 
 api.post(
     "/admin/users/:id/text-limit",
     adminJson,
+    apiParam(idParam),
+    apiBody(textLimitJson),
     json(async (c) => {
-        const { limit } = await body(c);
-        return c.json({ textLimit: await setTextLimit(idParam(c), limit) });
+        const { limit } = validBody(c);
+        return c.json({
+            textLimit: await setTextLimit(Number(c.req.param("id")), limit),
+        });
     }),
 );
 
 api.delete(
     "/admin/users/:id/files",
     adminJson,
+    apiParam(idParam),
     json(async (c) =>
-        c.json({ deleted: await deleteUserContent("files", idParam(c)) }),
+        c.json({
+            deleted: await deleteUserContent(
+                "files",
+                Number(c.req.param("id")),
+            ),
+        }),
     ),
 );
 
 api.delete(
     "/admin/users/:id/texts",
     adminJson,
+    apiParam(idParam),
     json(async (c) =>
-        c.json({ deleted: await deleteUserContent("texts", idParam(c)) }),
+        c.json({
+            deleted: await deleteUserContent(
+                "texts",
+                Number(c.req.param("id")),
+            ),
+        }),
     ),
 );
 
@@ -449,8 +502,9 @@ api.post(
 api.delete(
     "/admin/invites/:id",
     adminJson,
+    apiParam(idParam),
     json(async (c) => {
-        const revoked = await revokeInvite(idParam(c));
+        const revoked = await revokeInvite(Number(c.req.param("id")));
         if (!revoked) throw new HttpError("unused invite not found", 404);
         return c.json({ revoked: true });
     }),

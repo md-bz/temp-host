@@ -24,6 +24,14 @@ import { limiter } from "./ratelimter";
 import { secureHeaders } from "hono/secure-headers";
 import { generateCaptcha } from "./captcha";
 import { unlockFile, unlockText } from "./account";
+import {
+    htmlForm,
+    htmlParam,
+    shareFileSchema,
+    shareParam,
+    shareTextSchema,
+    unlockSchema,
+} from "./validation";
 
 const app = new Hono();
 
@@ -288,7 +296,7 @@ async function shareResult(origin: string, message: string, path: string) {
     );
 }
 
-app.post("/file", htmlAuth, limiter(), async (c) => {
+app.post("/file", htmlAuth, limiter(), htmlForm(shareFileSchema), async (c) => {
     const body = await c.req.parseBody();
     try {
         const url = await saveFile(body, c.get("jwtPayload")?.id);
@@ -375,7 +383,7 @@ async function renderPasswordForm(c: Context, error?: string) {
     );
 }
 
-app.get("/file/:id", async (c) => {
+app.get("/file/:id", htmlParam(shareParam), async (c) => {
     const id = c.req.param("id");
 
     try {
@@ -396,7 +404,7 @@ app.get("/file/:id", async (c) => {
     }
 });
 
-app.post("/file/:id", async (c) => {
+app.post("/file/:id", htmlParam(shareParam), htmlForm(unlockSchema), async (c) => {
     const id = c.req.param("id");
 
     try {
@@ -423,7 +431,7 @@ app.post("/file/:id", async (c) => {
     }
 });
 
-app.post("/text", htmlAuth, limiter(), async (c) => {
+app.post("/text", htmlAuth, limiter(), htmlForm(shareTextSchema), async (c) => {
     const body = await c.req.parseBody();
     try {
         const url = await saveText(body, c.get("jwtPayload")?.id);
@@ -461,7 +469,7 @@ const TextContent = (props: {
 
 
 
-app.get("/text/:id", async (c) => {
+app.get("/text/:id", htmlParam(shareParam), async (c) => {
     const id = c.req.param("id");
 
     try {
@@ -480,7 +488,7 @@ app.get("/text/:id", async (c) => {
     }
 });
 
-app.post("/text/:id", async (c) => {
+app.post("/text/:id", htmlParam(shareParam), htmlForm(unlockSchema), async (c) => {
     const id = c.req.param("id");
 
     try {
