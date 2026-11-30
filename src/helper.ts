@@ -8,6 +8,7 @@ import { basename, join } from "path";
 import { ContentfulStatusCode } from "hono/utils/http-status";
 import { count, eq, sql } from "drizzle-orm";
 
+// todo: is this needed?
 export function toUnixDate(
     input?: string | number,
     defaultTime: number = 0,
@@ -179,7 +180,9 @@ export async function deleteAllFiles(userId: number) {
 
 // deletes files in ./files that no DB row points at
 export async function sweepOrphans() {
-    const rows = await db.select({ storagePath: files.storagePath }).from(files);
+    const rows = await db
+        .select({ storagePath: files.storagePath })
+        .from(files);
     const known = new Set(rows.map((row) => basename(row.storagePath)));
 
     const entries = await fs.readdir("./files", { withFileTypes: true });

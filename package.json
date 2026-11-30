@@ -3,7 +3,8 @@
     "scripts": {
         "dev": "bun run --hot src/index.tsx",
         "build": "bun build src/index.tsx --outdir ./dist --target bun",
-        "prod": "bun run dist/index.js"
+        "prod": "bun run dist/index.js",
+        "test": "bun test"
     },
     "dependencies": {
         "@hono/valibot-validator": "^0.6.2",

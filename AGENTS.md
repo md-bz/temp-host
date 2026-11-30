@@ -7,10 +7,11 @@
 | `bun dev`                   | Dev server with hot-reload                         |
 | `bun run build`             | Build to `./dist` (target bun)                     |
 | `bun run prod`              | Run built app from `./dist`                        |
+| `bun test`                  | Unit tests (temp DB + fake Redis, no services)      |
 | `bunx drizzle-kit generate` | Generate SQLite migrations from `src/db/schema.ts` |
 | `bunx drizzle-kit migrate`  | Apply migrations                                   |
 
-No test, lint, typecheck, or format scripts exist.
+No lint, typecheck, or format scripts exist.
 
 ## Architecture
 
@@ -45,6 +46,7 @@ Key vars: `DATABASE_URL` (file:./db.sqlite), `JWT_SECRET`, `REDIS_URL`, `SKIP_AU
 
 ## Conventions
 
+- Tests live in `test/` (`bun test`); `test/setup.ts` builds a throwaway SQLite DB in `test/tmp/` and mocks `ioredis` in memory, so no Redis is needed
 - Uses Hono JSX (`react-jsx` transform, `hono/jsx` import source) for server-rendered HTML
 - No client-side framework; vanilla JS in `static/`
 - Pico CSS (`pico.classless.slate.min.css`) for styling via `static/`
