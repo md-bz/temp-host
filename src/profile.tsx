@@ -13,6 +13,7 @@ import {
     updateAccount,
 } from "./account";
 import { Pager, pageParam } from "./pagination";
+import { CsrfInput, csrfCheck, csrfToken } from "./csrf";
 import {
     filesQuery,
     htmlForm,
@@ -27,16 +28,19 @@ import { formatDatetime } from "../static/helper";
 export const profileRouter = new Hono();
 
 profileRouter.use("*", htmlAuth);
+profileRouter.use("*", csrfCheck);
 
 const ProfileForm = (props: {
     name: string;
     email: string;
     error?: string;
+    csrf: string;
 }) => (
     <article class="card">
         <h4>Profile</h4>
         {props.error && <p class="result">{props.error}</p>}
         <form method="post">
+            <CsrfInput token={props.csrf} />
             <label>
                 Name
                 <input
@@ -97,6 +101,7 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
 
     const summary = await accountSummary(user);
     const q = c.req.query("q")?.trim() || undefined;
+    const csrf = csrfToken(c);
 
     const {
         rows,
@@ -191,6 +196,7 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                                                     method="post"
                                                     data-confirm="Delete this file?"
                                                 >
+                                                    <CsrfInput token={csrf} />
                                                     <button
                                                         type="submit"
                                                         class="btn btn-sm"
@@ -218,6 +224,7 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                         method="post"
                         data-confirm="Delete all your files? This cannot be undone."
                     >
+                        <CsrfInput token={csrf} />
                         <button
                             type="submit"
                             class="btn btn-sm"
@@ -281,6 +288,7 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                                                     method="post"
                                                     data-confirm="Delete this text?"
                                                 >
+                                                    <CsrfInput token={csrf} />
                                                     <button
                                                         type="submit"
                                                         class="btn btn-sm"
@@ -366,7 +374,9 @@ profileRouter.get("/", async (c) => {
     const user = await currentUser(c);
     if (!user) return c.redirect("/auth/login", 302);
 
-    return c.render(<ProfileForm name={user.name} email={user.email} />);
+    return c.render(
+        <ProfileForm name={user.name} email={user.email} csrf={csrfToken(c)} />,
+    );
 });
 
 profileRouter.post("/", htmlForm(profileSchema), async (c) => {
@@ -384,6 +394,7 @@ profileRouter.post("/", htmlForm(profileSchema), async (c) => {
                     name={body.name?.trim() || user.name}
                     email={body.email?.trim() || user.email}
                     error={error.message}
+                    csrf={csrfToken(c)}
                 />,
                 error.status,
             );

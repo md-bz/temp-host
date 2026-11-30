@@ -8,6 +8,7 @@ import { HttpError, signupsRestricted } from "./helper";
 import { setCookie, deleteCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { generateCaptcha } from "./captcha";
+import { CsrfInput, csrfCheck, csrfToken } from "./csrf";
 import {
     jwtSecret,
     loginUser,
@@ -18,6 +19,8 @@ import {
 import { htmlForm, loginSchema, signupSchema } from "./validation";
 
 export const authRouter = new Hono();
+
+authRouter.use(csrfCheck);
 
 // Signup form
 authRouter.get("/signup", async (c) => {
@@ -30,6 +33,7 @@ authRouter.get("/signup", async (c) => {
                 <h4>Welcome, signup</h4>
             </header>
             <form action="/auth/signup" method="post">
+                <CsrfInput token={csrfToken(c)} />
                 {restricted && (
                     <label>
                         Invite code{" "}
@@ -111,6 +115,7 @@ authRouter.get("/login", async (c) => {
                 <h4>Welcome back, Login</h4>
             </header>
             <form action="/auth/login" method="post">
+                <CsrfInput token={csrfToken(c)} />
                 <label>
                     Email <input type="email" name="email" required />
                 </label>

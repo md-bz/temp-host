@@ -19,6 +19,7 @@ import {
     toggleSignups,
 } from "./account";
 import { Pager, pageParam } from "./pagination";
+import { CsrfInput, csrfCheck, csrfToken } from "./csrf";
 import {
     backForm,
     htmlForm,
@@ -34,8 +35,10 @@ import {
 export const adminRouter = new Hono();
 
 adminRouter.use("*", adminAuth);
+adminRouter.use("*", csrfCheck);
 
 adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
+    const csrf = csrfToken(c);
     const q = c.req.query("q")?.trim() || undefined;
     const { rows, page, pages } = await listUsers(q, pageParam(c, "page"));
 
@@ -110,6 +113,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                                             method="post"
                                             class="quota"
                                         >
+                                            <CsrfInput token={csrf} />
                                             <input
                                                 type="hidden"
                                                 name="back"
@@ -143,6 +147,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                                             method="post"
                                             class="quota"
                                         >
+                                            <CsrfInput token={csrf} />
                                             <input
                                                 type="hidden"
                                                 name="back"
@@ -182,6 +187,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                                                     action={`/admin/block/${u.id}`}
                                                     method="post"
                                                 >
+                                                    <CsrfInput token={csrf} />
                                                     <input
                                                         type="hidden"
                                                         name="back"
@@ -206,6 +212,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                                                     method="post"
                                                     data-confirm="Delete all files of this user?"
                                                 >
+                                                    <CsrfInput token={csrf} />
                                                     <input
                                                         type="hidden"
                                                         name="back"
@@ -228,6 +235,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                                                     method="post"
                                                     data-confirm="Delete all texts of this user?"
                                                 >
+                                                    <CsrfInput token={csrf} />
                                                     <input
                                                         type="hidden"
                                                         name="back"
@@ -269,6 +277,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                     .
                 </p>
                 <form action="/admin/signups" method="post">
+                    <CsrfInput token={csrf} />
                     <button type="submit" class="btn btn-sm">
                         {restricted ? "Allow open signups" : "Restrict signups"}
                     </button>
@@ -277,6 +286,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                 {restricted && (
                     <>
                         <form action="/admin/invites" method="post">
+                            <CsrfInput token={csrf} />
                             <button
                                 type="submit"
                                 class="btn btn-sm"
@@ -295,6 +305,7 @@ adminRouter.get("/", htmlQuery(searchQuery), async (c) => {
                                             method="post"
                                             class="inline"
                                         >
+                                            <CsrfInput token={csrf} />
                                             <button
                                                 type="submit"
                                                 class="btn btn-sm"

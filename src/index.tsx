@@ -24,6 +24,7 @@ import { limiter } from "./ratelimter";
 import { secureHeaders } from "hono/secure-headers";
 import { generateCaptcha } from "./captcha";
 import { unlockFile, unlockText } from "./account";
+import { CsrfInput, csrfCheck, csrfToken } from "./csrf";
 import {
     htmlForm,
     htmlParam,
@@ -205,6 +206,8 @@ const AgeField = () => (
 );
 
 app.on("GET", ["/", "/file"], htmlAuth, async (c) => {
+    const csrf = csrfToken(c);
+
     return c.render(
         <>
             <div class="forms">
@@ -215,6 +218,7 @@ app.on("GET", ["/", "/file"], htmlAuth, async (c) => {
                         method="post"
                         enctype="multipart/form-data"
                     >
+                        <CsrfInput token={csrf} />
                         <AgeField />
                         <label>
                             How many times can the link be downloaded
@@ -241,6 +245,7 @@ app.on("GET", ["/", "/file"], htmlAuth, async (c) => {
                 <article class="card">
                     <h4>Share text</h4>
                     <form action="/text" method="post">
+                        <CsrfInput token={csrf} />
                         <AgeField />
                         <label>
                             Password (optional)
@@ -296,7 +301,7 @@ async function shareResult(origin: string, message: string, path: string) {
     );
 }
 
-app.post("/file", htmlAuth, limiter(), htmlForm(shareFileSchema), async (c) => {
+app.post("/file", htmlAuth, limiter(), csrfCheck, htmlForm(shareFileSchema), async (c) => {
     const body = await c.req.parseBody();
     try {
         const url = await saveFile(body, c.get("jwtPayload")?.id);
@@ -344,6 +349,7 @@ const PasswordForm = (props: {
     error?: string;
     captchaId: string;
     captcha: Buffer;
+    csrf: string;
 }) => (
     <article class="card">
         <header>
@@ -351,6 +357,7 @@ const PasswordForm = (props: {
         </header>
         {props.error && <p class="result">{props.error}</p>}
         <form method="post">
+            <CsrfInput token={props.csrf} />
             <label>
                 Password <input type="password" name="password" required />
             </label>
@@ -378,7 +385,12 @@ async function renderPasswordForm(c: Context, error?: string) {
     const { id, buffer } = await generateCaptcha();
 
     return c.render(
-        <PasswordForm error={error} captchaId={id} captcha={buffer} />,
+        <PasswordForm
+            error={error}
+            captchaId={id}
+            captcha={buffer}
+            csrf={csrfToken(c)}
+        />,
         error ? 403 : 200,
     );
 }
@@ -404,7 +416,7 @@ app.get("/file/:id", htmlParam(shareParam), async (c) => {
     }
 });
 
-app.post("/file/:id", htmlParam(shareParam), htmlForm(unlockSchema), async (c) => {
+app.post("/file/:id", htmlParam(shareParam), csrfCheck, htmlForm(unlockSchema), async (c) => {
     const id = c.req.param("id");
 
     try {
@@ -431,7 +443,7 @@ app.post("/file/:id", htmlParam(shareParam), htmlForm(unlockSchema), async (c) =
     }
 });
 
-app.post("/text", htmlAuth, limiter(), htmlForm(shareTextSchema), async (c) => {
+app.post("/text", htmlAuth, limiter(), csrfCheck, htmlForm(shareTextSchema), async (c) => {
     const body = await c.req.parseBody();
     try {
         const url = await saveText(body, c.get("jwtPayload")?.id);
@@ -488,7 +500,7 @@ app.get("/text/:id", htmlParam(shareParam), async (c) => {
     }
 });
 
-app.post("/text/:id", htmlParam(shareParam), htmlForm(unlockSchema), async (c) => {
+app.post("/text/:id", htmlParam(shareParam), csrfCheck, htmlForm(unlockSchema), async (c) => {
     const id = c.req.param("id");
 
     try {
