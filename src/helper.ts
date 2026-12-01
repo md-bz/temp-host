@@ -129,7 +129,8 @@ export async function saveFile(
     }
 
     const data = await file.bytes();
-    const storagePath = join("./", "files", file.name + Date.now());
+    // basename: the upload name is client-controlled, so ../../x must not escape ./files
+    const storagePath = join("./", "files", basename(file.name) + Date.now());
     try {
         await fs.writeFile(storagePath, data);
     } catch (err) {

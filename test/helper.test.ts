@@ -1,7 +1,7 @@
 import "./setup";
 import { describe, expect, test } from "bun:test";
 import { existsSync, utimesSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { sign } from "hono/jwt";
 import { eq } from "drizzle-orm";
 import {
@@ -131,6 +131,18 @@ describe("files", () => {
 
     test("missing files are 404", async () => {
         await expectHttpError(getFileInfo("missing"), 404);
+    });
+
+    test("upload names can't escape the files dir", async () => {
+        const url = await saveFile({
+            file: new File(["x"], "../../escape.txt"),
+        });
+        const { storagePath } = await getFileInfo(url);
+
+        expect(dirname(storagePath)).toBe("files");
+        expect(storagePath).toContain("escape.txt");
+        expect(existsSync(join("..", "escape.txt"))).toBe(false);
+        expect(existsSync(join("..", "..", "escape.txt"))).toBe(false);
     });
 
     test("per-user storage quota rejects uploads", async () => {
