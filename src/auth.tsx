@@ -180,7 +180,7 @@ authRouter.post("/login", htmlForm(loginSchema), async (c) => {
     }
 });
 
-authRouter.get("/logout", (c) => {
+authRouter.post("/logout", (c) => {
     deleteCookie(c, "token");
     return c.redirect("/auth/login", 302);
 });

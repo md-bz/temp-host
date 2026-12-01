@@ -81,7 +81,12 @@ const ProfileForm = (props: {
         </form>
         <div style="text-align:center">
             <small>
-                <a href="/auth/logout">logout</a>
+                <form action="/auth/logout" method="post" class="inline">
+                    <CsrfInput token={props.csrf} />
+                    <button type="submit" class="btn btn-sm">
+                        logout
+                    </button>
+                </form>
             </small>
         </div>
     </article>

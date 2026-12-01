@@ -1,6 +1,7 @@
 import "./setup";
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { CsrfInput, csrfCheck, csrfToken } from "../src/csrf";
 import { authRouter } from "../src/auth";
 
@@ -19,6 +20,17 @@ app.get("/form", (c) =>
 app.post("/submit", csrfCheck, async (c) =>
     c.text(String((await c.req.parseBody()).csrf)),
 );
+
+// the real auth router needs the app's renderer to render 403 pages
+const authApp = () => {
+    const base = new Hono();
+    base.use(async (c, next) => {
+        c.setRenderer((content, status) => c.html(<>{content}</>, status));
+        await next();
+    });
+    base.route("/auth", authRouter);
+    return base;
+};
 
 const csrfCookie = (res: Response) =>
     res.headers.get("set-cookie")?.match(/csrf=([^;]+)/)?.[1];
@@ -77,12 +89,7 @@ describe("csrf", () => {
     });
 
     test("the auth router is protected but still serves its forms", async () => {
-        const base = new Hono();
-        base.use(async (c, next) => {
-            c.setRenderer((content, status) => c.html(<>{content}</>, status));
-            await next();
-        });
-        base.route("/auth", authRouter);
+        const base = authApp();
 
         const form = await base.request("/auth/login");
         const token = csrfCookie(form)!;
@@ -103,5 +110,26 @@ describe("csrf", () => {
             body: new URLSearchParams({ csrf: token, email: "a@b.c" }),
         });
         expect(allowed.status).toBe(400);
+    });
+
+    test("logout is POST-only and needs the token", async () => {
+        const base = authApp();
+        const token = csrfCookie(await base.request("/auth/login"))!;
+
+        expect((await base.request("/auth/logout")).status).toBe(404);
+
+        const noToken = await base.request("/auth/logout", {
+            method: "POST",
+        });
+        expect(noToken.status).toBe(403);
+
+        const ok = await base.request("/auth/logout", {
+            method: "POST",
+            headers: { cookie: `csrf=${token}` },
+            body: new URLSearchParams({ csrf: token }),
+        });
+        expect(ok.status).toBe(302);
+        expect(ok.headers.get("location")).toBe("/auth/login");
+        expect(ok.headers.get("set-cookie")).toContain("token=");
     });
 });
