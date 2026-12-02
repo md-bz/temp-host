@@ -190,9 +190,17 @@ api.get(
             c.req.param("id"),
             c.req.query("access"),
         );
+        // filenames are user-supplied: keep the quoted fallback header-safe,
+        // and send the real name RFC 5987-encoded
+        const fallback = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+        const encoded = encodeURIComponent(filename).replace(
+            /['()*]/g,
+            (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+        );
+
         return c.body(data, 200, {
             "Content-Type": "application/octet-stream",
-            "Content-Disposition": `attachment; filename="${filename}"`,
+            "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
         });
     }),
 );

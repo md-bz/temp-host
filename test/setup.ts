@@ -33,6 +33,10 @@ class FakeRedis {
     async del(key: string) {
         return captchaStore.delete(key) ? 1 : 0;
     }
+    // rate-limit-redis loads its Lua scripts through ioredis' generic call()
+    async call(_command: string, ..._args: unknown[]) {
+        return "0";
+    }
 }
 
 mock.module("ioredis", () => ({ default: FakeRedis }));
