@@ -122,8 +122,8 @@ describe("files", () => {
         expect(info.filename).toBe("hello.txt");
         expect(existsSync(info.storagePath)).toBe(true);
 
-        const { data } = await getFile(url);
-        expect(new TextDecoder().decode(data)).toBe("payload");
+        const { stream } = await getFile(url);
+        expect(await new Response(stream).text()).toBe("payload");
 
         // maxDownloadCount was 1
         await expectHttpError(getFile(url), 404);

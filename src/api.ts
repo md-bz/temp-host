@@ -186,7 +186,7 @@ api.get(
     apiParam(shareParam),
     apiQuery(accessQuery),
     json(async (c) => {
-        const { data, filename } = await getFile(
+        const { stream, size, filename } = await getFile(
             c.req.param("id"),
             c.req.query("access"),
         );
@@ -198,8 +198,9 @@ api.get(
             (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
         );
 
-        return c.body(data, 200, {
+        return c.body(stream, 200, {
             "Content-Type": "application/octet-stream",
+            "Content-Length": String(size),
             "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
         });
     }),

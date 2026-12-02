@@ -260,11 +260,8 @@ export async function getFile(id: string, accessToken?: string) {
         throw new HttpError("password required", 401);
     }
 
-    let data;
-    try {
-        data = await fs.readFile(file.storagePath);
-    } catch (error) {
-        console.log(error);
+    const blob = Bun.file(file.storagePath);
+    if (!(await blob.exists())) {
         throw new HttpError("something went wrong", 500);
     }
 
@@ -273,7 +270,8 @@ export async function getFile(id: string, accessToken?: string) {
         .set({ downloadCount: file.downloadCount + 1 })
         .where(eq(files.id, file.id));
 
-    return { data, ...file };
+    // stream instead of reading the whole file into memory
+    return { stream: blob.stream(), ...file };
 }
 
 export async function saveText(
