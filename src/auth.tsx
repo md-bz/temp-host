@@ -191,7 +191,7 @@ const cookieToken = (c: any) =>
     c.req
         .header("Cookie")
         ?.split(";")
-        .find((x: string) => x.startsWith("token="))
+        .find((x: string) => x.trim().startsWith("token="))
         ?.split("=")[1];
 
 async function userFromToken(token?: string) {
