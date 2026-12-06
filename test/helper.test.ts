@@ -12,7 +12,6 @@ import {
     getFile,
     getFileInfo,
     getText,
-    HttpError,
     saveFile,
     saveText,
     setSignupsRestricted,

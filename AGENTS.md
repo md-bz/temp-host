@@ -8,10 +8,11 @@
 | `bun run build`             | Build to `./dist` (target bun)                     |
 | `bun run prod`              | Run built app from `./dist`                        |
 | `bun test`                  | Unit tests (temp DB + fake Redis, no services)      |
+| `bun run typecheck`         | Typecheck `src` and `test` with `tsc --noEmit`      |
 | `bunx drizzle-kit generate` | Generate SQLite migrations from `src/db/schema.ts` |
 | `bunx drizzle-kit migrate`  | Apply migrations                                   |
 
-No lint, typecheck, or format scripts exist.
+No lint or format scripts exist.
 
 ## Architecture
 

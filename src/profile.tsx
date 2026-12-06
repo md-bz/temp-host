@@ -110,7 +110,6 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
 
     const {
         rows,
-        total: filesTotal,
         owned: filesOwned,
         page: filesPage,
         pages: filesPages,
