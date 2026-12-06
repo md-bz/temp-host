@@ -3,6 +3,7 @@ import { rateLimiter, Store } from "hono-rate-limiter";
 import { toUnixDate } from "./helper";
 import { createMiddleware } from "hono/factory";
 import { redisClient } from "./db/redis";
+import { getConnInfo } from "hono/bun";
 
 const store = new RedisStore({
     sendCommand: (...args) => {
@@ -10,6 +11,23 @@ const store = new RedisStore({
         return redisClient.call(...args) as Promise<RedisReply>;
     },
 }) as unknown as Store;
+
+export const rateLimitKey = (c: any) => {
+    const jwt = c.get("jwtPayload");
+    if (jwt) {
+        return jwt.id;
+    }
+
+    // anonymous requests share one bucket per client IP
+    // shortcut: behind a reverse proxy this is the proxy's IP; add trusted
+    // X-Forwarded-For handling when deploying that way
+    try {
+        return getConnInfo(c).remote.address ?? "unknown";
+    } catch {
+        // app.request() in tests has no Bun server behind it
+        return "unknown";
+    }
+};
 
 export const limiter = (type: "json" | "html" = "html") =>
     process.env.RATE_LIMIT_SKIP === "true"
@@ -30,12 +48,6 @@ export const limiter = (type: "json" | "html" = "html") =>
                       429
                   );
               },
-              keyGenerator: (c) => {
-                  const jwt = c.get("jwtPayload");
-                  if (jwt) {
-                      return jwt.id;
-                  }
-                  return "everyone";
-              },
+              keyGenerator: rateLimitKey,
               store,
           });
