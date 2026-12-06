@@ -13,6 +13,8 @@ process.chdir(root);
 process.env.DATABASE_URL = `file:${join(root, "test.sqlite")}`;
 process.env.JWT_SECRET = "test-secret";
 process.env.REDIS_URL = "redis://127.0.0.1:6399";
+// keep cookie/env-dependent code in dev mode regardless of the caller's shell
+process.env.NODE_ENV = "test";
 // unlimited defaults; individual tests set per-user quotas/limits
 delete process.env.DEFAULT_STORAGE_QUOTA;
 delete process.env.MAX_TEXTS_PER_USER;

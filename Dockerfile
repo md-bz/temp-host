@@ -28,6 +28,8 @@ RUN bun run build
 # copy production dependencies and source code into final image
 FROM base AS release
 
+# runtime marker: secure cookies (src/cookies.ts) and bun run prod
+ENV NODE_ENV=production
 
 RUN apt-get update && apt-get install -y fontconfig && rm -rf /var/lib/apt/lists/*
 

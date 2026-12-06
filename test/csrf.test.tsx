@@ -2,8 +2,19 @@ import "./setup";
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import * as argon2 from "argon2";
 import { CsrfInput, csrfCheck, csrfToken } from "../src/csrf";
 import { authRouter } from "../src/auth";
+import { captcha, makeUser } from "./util";
+
+// same augmentation as src/index.tsx, so c.render() can pass a status
+declare module "hono" {
+    interface ContextRenderer {
+        (content: string | Promise<string>, status?: ContentfulStatusCode):
+            | Response
+            | Promise<Response>;
+    }
+}
 
 const app = new Hono();
 app.use(async (c, next) => {
@@ -43,6 +54,9 @@ describe("csrf", () => {
         expect(res.status).toBe(200);
         expect(token).toBeTruthy();
         expect(res.headers.get("set-cookie")).toContain("HttpOnly");
+        // dev mode: Lax, no Secure
+        expect(res.headers.get("set-cookie")).toContain("SameSite=Lax");
+        expect(res.headers.get("set-cookie")).not.toContain("Secure");
         expect(await res.text()).toContain(`value="${token}"`);
     });
 
@@ -110,6 +124,29 @@ describe("csrf", () => {
             body: new URLSearchParams({ csrf: token, email: "a@b.c" }),
         });
         expect(allowed.status).toBe(400);
+    });
+
+    test("the session cookie is Lax and not Secure outside production", async () => {
+        const user = await makeUser({ password: await argon2.hash("pw") });
+        const base = authApp();
+        const csrf = csrfCookie(await base.request("/auth/login"))!;
+
+        const res = await base.request("/auth/login", {
+            method: "POST",
+            headers: { cookie: `csrf=${csrf}` },
+            body: new URLSearchParams({
+                csrf,
+                email: user.email,
+                password: "pw",
+                ...(await captcha()),
+            }),
+        });
+
+        expect(res.status).toBe(301);
+        const cookie = res.headers.get("set-cookie")!;
+        expect(cookie).toContain("token=");
+        expect(cookie).toContain("SameSite=Lax");
+        expect(cookie).not.toContain("Secure");
     });
 
     test("logout is POST-only and needs the token", async () => {

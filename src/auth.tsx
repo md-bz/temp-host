@@ -6,6 +6,7 @@ import { db } from "./db/db";
 import { users } from "./db/schema";
 import { HttpError, signupsRestricted } from "./helper";
 import { setCookie, deleteCookie } from "hono/cookie";
+import { sessionCookieOptions } from "./cookies";
 import { createMiddleware } from "hono/factory";
 import { generateCaptcha } from "./captcha";
 import { CsrfInput, csrfCheck, csrfToken } from "./csrf";
@@ -159,9 +160,7 @@ authRouter.post("/login", htmlForm(loginSchema), async (c) => {
 
         setCookie(c, "token", await signToken(user.id), {
             expires: new Date(Date.now() + sessionSeconds * 1000),
-            secure: true,
-            sameSite: "None",
-            httpOnly: true,
+            ...sessionCookieOptions,
         });
         return c.redirect("/", 301);
     } catch (error) {

@@ -1,6 +1,7 @@
 // CSRF protection for the HTML forms: double-submit cookie + hidden field.
 import { createMiddleware } from "hono/factory";
 import { getCookie, setCookie } from "hono/cookie";
+import { csrfCookieOptions } from "./cookies";
 import { nanoid } from "nanoid";
 import type { Context } from "hono";
 
@@ -11,11 +12,7 @@ export function csrfToken(c: Context) {
     let token = getCookie(c, COOKIE);
     if (!token) {
         token = nanoid();
-        setCookie(c, COOKIE, token, {
-            httpOnly: true,
-            sameSite: "Lax",
-            path: "/",
-        });
+        setCookie(c, COOKIE, token, csrfCookieOptions);
     }
     return token;
 }
