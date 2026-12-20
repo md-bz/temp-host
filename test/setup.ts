@@ -22,6 +22,17 @@ delete process.env.DEFAULT_STORAGE_QUOTA;
 delete process.env.MAX_TEXTS_PER_USER;
 process.env.MAX_AGE = "1d";
 
+// keep tests on local storage even if the developer's .env configures S3
+for (const key of [
+    "S3_BUCKET",
+    "S3_ENDPOINT",
+    "S3_REGION",
+    "S3_ACCESS_KEY_ID",
+    "S3_SECRET_ACCESS_KEY",
+    "S3_SESSION_TOKEN",
+])
+    delete process.env[key];
+
 // captcha only needs get/set/del, so keep the tests hermetic instead of
 // requiring a Redis server
 export const captchaStore = new Map<string, string>();

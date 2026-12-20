@@ -33,14 +33,14 @@ No lint or format scripts exist.
 - **Rate limiting**: Redis-backed (`hono-rate-limiter` + `rate-limit-redis`). Skip with `RATE_LIMIT_SKIP=true`. Keyed by JWT `id` (or `"everyone"` if no JWT).
 - **CAPTCHA**: Redis-backed (`captcha:<id>`, 10-min TTL, consumed on first check), generated with `captcha-canvas` + `@napi-rs/canvas` at 320x110 dark background with per-char rotation/skew/colors, trace line, decoys, speckles, and a sine-wave pixel warp. Requires fonts on system (`fontconfig` in Docker).
 - **Cleanup cron**: `src/cron.ts` — deletes expired/over-downloaded files daily at 5:00 AM and sweeps files in `./files` that no DB row points at (`sweepOrphans`).
-- **File storage**: `./files/` directory. DB records in SQLite `files` table.
+- **File storage**: `./files/` directory by default. If `S3_BUCKET` is set, uploads go to S3-compatible storage via Bun's `S3Client` (`src/storage.ts`), with `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SESSION_TOKEN`. S3 rows store `s3://files/<name>` in `storagePath`; downloads, deletes and cron go through `src/storage.ts`. `sweepOrphans` only scans local `./files`; use a bucket lifecycle rule for S3 orphans. DB records in SQLite `files` table.
 - **Security headers**: `secureHeaders` (`hono/secure-headers`) is mounted first in `src/index.tsx`: nosniff, HSTS, frame/referrer/permissions policies, and a CSP (`script-src 'self'`, `img-src 'self' data:` for captchas, `style-src` allows inline attributes). Confirm dialogs use `data-confirm` + `static/confirm.js` instead of inline `onsubmit`, since CSP blocks inline handlers.
 - **Expiry presets**: `AgeField` (`src/index.tsx`) keeps the free-text `age` field and adds preset buttons (`static/agePresets.js` fills the field); presets longer than `MAX_AGE` are hidden so they can't be silently clamped.
 - **Share results**: `POST /file` and `POST /text` render `shareResult` (`src/index.tsx`): absolute link, a copy button (`static/result.js`, clipboard API with a textarea fallback for plain-http pages) and a QR code (`qrcode` rendered to inline SVG).
 
 ## Environment (`.env`)
 
-Key vars: `DATABASE_URL` (file:./db.sqlite), `JWT_SECRET`, `REDIS_URL`, `SKIP_AUTH`, `MAX_AGE`, `MAX_DOWNLOAD_COUNT`, `MAX_FILE_SIZE` (MB), `DEFAULT_STORAGE_QUOTA` (MB), `MAX_TEXTS_PER_USER`, `RATE_LIMIT_*`, `ADMIN_EMAIL` + `ADMIN_PASSWORD` (creates/promotes that account to admin on startup)
+Key vars: `DATABASE_URL` (file:./db.sqlite), `JWT_SECRET`, `REDIS_URL`, `SKIP_AUTH`, `MAX_AGE`, `MAX_DOWNLOAD_COUNT`, `MAX_FILE_SIZE` (MB), `DEFAULT_STORAGE_QUOTA` (MB), `MAX_TEXTS_PER_USER`, `RATE_LIMIT_*`, `ADMIN_EMAIL` + `ADMIN_PASSWORD` (creates/promotes that account to admin on startup), optional `S3_BUCKET` + `S3_ENDPOINT`/`S3_REGION`/`S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`S3_SESSION_TOKEN`
 
 ## Docker
 

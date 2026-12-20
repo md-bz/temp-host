@@ -7,6 +7,12 @@ import { files, settings, texts, users } from "./db/schema";
 import { basename, join } from "path";
 import { ContentfulStatusCode } from "hono/utils/http-status";
 import { count, eq, sql } from "drizzle-orm";
+import {
+    deleteStorage,
+    newStoragePath,
+    storageFile,
+    writeStorage,
+} from "./storage";
 
 // todo: is this needed?
 export function toUnixDate(
@@ -129,10 +135,9 @@ export async function saveFile(
     }
 
     const data = await file.bytes();
-    // basename: the upload name is client-controlled, so ../../x must not escape ./files
-    const storagePath = join("./", "files", basename(file.name) + Date.now());
+    const storagePath = newStoragePath(file.name);
     try {
-        await fs.writeFile(storagePath, data);
+        await writeStorage(storagePath, data);
     } catch (err) {
         console.error(err);
         throw new HttpError("something went wrong", 500);
@@ -166,12 +171,9 @@ export async function deleteAllFiles(userId: number) {
 
     for (const file of rows) {
         try {
-            await fs.unlink(file.storagePath);
-        } catch (error) {
-            // already gone from disk: safe to drop the row
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-                throw new HttpError("file could not be removed", 500);
-            }
+            await deleteStorage(file.storagePath);
+        } catch {
+            throw new HttpError("file could not be removed", 500);
         }
         await db.delete(files).where(eq(files.id, file.id));
     }
@@ -179,14 +181,24 @@ export async function deleteAllFiles(userId: number) {
     return rows.length;
 }
 
-// deletes files in ./files that no DB row points at
+// deletes files in ./files that no DB row points at (local storage only)
 export async function sweepOrphans() {
     const rows = await db
         .select({ storagePath: files.storagePath })
         .from(files);
-    const known = new Set(rows.map((row) => basename(row.storagePath)));
+    const known = new Set(
+        rows
+            .filter((row) => !row.storagePath.startsWith("s3://"))
+            .map((row) => basename(row.storagePath)),
+    );
 
-    const entries = await fs.readdir("./files", { withFileTypes: true });
+    let entries;
+    try {
+        entries = await fs.readdir("./files", { withFileTypes: true });
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+        throw error;
+    }
     const cutoff = Date.now() - 60 * 60 * 1000;
     const orphans: string[] = [];
 
@@ -260,7 +272,7 @@ export async function getFile(id: string, accessToken?: string) {
         throw new HttpError("password required", 401);
     }
 
-    const blob = Bun.file(file.storagePath);
+    const blob = storageFile(file.storagePath);
     if (!(await blob.exists())) {
         throw new HttpError("something went wrong", 500);
     }

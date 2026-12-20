@@ -1,7 +1,6 @@
 // Business logic shared by the HTML routes and the JSON API.
 import { and, count, desc, eq, isNull, like, ne, or, sql } from "drizzle-orm";
 import * as argon2 from "argon2";
-import * as fs from "fs/promises";
 import { sign } from "hono/jwt";
 import { nanoid } from "nanoid";
 import { db } from "./db/db";
@@ -21,6 +20,7 @@ import {
 } from "./helper";
 import { isCaptchaValid } from "./captcha";
 import { PAGE_SIZE, pageCount } from "./pagination";
+import { deleteStorage } from "./storage";
 
 export type Body = Record<string, unknown>;
 
@@ -202,12 +202,9 @@ export async function deleteOwnFile(userId: number, ref: string | number) {
     if (!file) return false;
 
     try {
-        await fs.unlink(file.storagePath);
-    } catch (error) {
-        // already gone from disk: safe to drop the row
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-            throw new HttpError("file could not be removed", 500);
-        }
+        await deleteStorage(file.storagePath);
+    } catch {
+        throw new HttpError("file could not be removed", 500);
     }
 
     await db.delete(files).where(eq(files.id, file.id));

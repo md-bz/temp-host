@@ -2,8 +2,8 @@ import { CronJob } from "cron";
 import { db } from "./db/db";
 import { files, texts } from "./db/schema";
 import { gte, lte, or } from "drizzle-orm";
-import * as fs from "fs/promises";
 import { sweepOrphans } from "./helper";
+import { deleteStorage } from "./storage";
 
 new CronJob(
     "0 0 5 * * *", // 5:00:00 am
@@ -19,7 +19,7 @@ new CronJob(
             .returning();
 
         const results = await Promise.allSettled(
-            cleaned.map((c) => fs.unlink(c.storagePath))
+            cleaned.map((c) => deleteStorage(c.storagePath))
         );
 
         results.forEach((result, index) => {
