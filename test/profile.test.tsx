@@ -27,11 +27,11 @@ describe("profile files", () => {
         const user = await makeUser();
         const token = await signToken(user.id);
 
-        await saveFile(
+        const publicUrl = await saveFile(
             { file: new File(["a"], "public.txt"), age: "1h" },
             user.id,
         );
-        await saveFile(
+        const lockedUrl = await saveFile(
             {
                 file: new File(["b"], "secret.txt"),
                 age: "1h",
@@ -39,7 +39,7 @@ describe("profile files", () => {
             },
             user.id,
         );
-        await saveText({ content: "public", age: "1h" }, user.id);
+        const textUrl = await saveText({ content: "public", age: "1h" }, user.id);
         await saveText(
             { content: "secret", age: "1h", password: "pw" },
             user.id,
@@ -52,5 +52,9 @@ describe("profile files", () => {
         const html = await res.text();
 
         expect(html.match(/class="badge">locked/g)?.length).toBe(2);
+        expect(html).toContain(`href="/file/${publicUrl}"`);
+        expect(html).toContain(`href="/file/${lockedUrl}"`);
+        expect(html).toContain(`href="/text/${textUrl}"`);
+        expect(html.match(/>Share<\/a>/g)?.length).toBe(4);
     });
 });

@@ -424,6 +424,7 @@ table form [type="submit"] {
     background: var(--bg-elevated);
 }
 
+
 form.inline {
     display: inline-block;
     vertical-align: middle;

@@ -30,6 +30,12 @@ export const profileRouter = new Hono();
 profileRouter.use("*", htmlAuth);
 profileRouter.use("*", csrfCheck);
 
+const ShareButton = (props: { path: string }) => (
+    <a href={props.path} class="btn btn-sm">
+        Share
+    </a>
+);
+
 const ProfileForm = (props: {
     name: string;
     email: string;
@@ -162,6 +168,7 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                             <thead>
                                 <tr>
                                     <th>File</th>
+                                    <th>Share</th>
                                     <th>Size</th>
                                     <th>Downloads</th>
                                     <th>Expires</th>
@@ -180,6 +187,11 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                                                 <a href={`/file/${f.url}`}>
                                                     {f.filename}
                                                 </a>
+                                            </td>
+                                            <td data-label="Share">
+                                                <ShareButton
+                                                    path={`/file/${f.url}`}
+                                                />
                                             </td>
                                             <td data-label="Size">
                                                 {formatSize(f.size)}
@@ -266,6 +278,7 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                             <thead>
                                 <tr>
                                     <th>Text</th>
+                                    <th>Share</th>
                                     <th>Created</th>
                                     <th>Expires</th>
                                     <th>Status</th>
@@ -283,6 +296,11 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                                                     {t.content.length > 60 &&
                                                         "…"}
                                                 </a>
+                                            </td>
+                                            <td data-label="Share">
+                                                <ShareButton
+                                                    path={`/text/${t.url}`}
+                                                />
                                             </td>
                                             <td data-label="Created">
                                                 {formatDatetime(
