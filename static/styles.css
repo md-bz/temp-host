@@ -412,6 +412,18 @@ table form [type="submit"] {
     margin: 0;
 }
 
+.badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.1rem 0.45rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+}
+
 form.inline {
     display: inline-block;
     vertical-align: middle;

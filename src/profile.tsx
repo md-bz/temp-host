@@ -192,7 +192,16 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                                                 {formatDatetime(f.expiresAt)}
                                             </td>
                                             <td data-label="Status">
-                                                {expired ? "expired" : "active"}
+                                                <span>
+                                                    {expired
+                                                        ? "expired"
+                                                        : "active"}
+                                                    {f.password && (
+                                                        <span class="badge">
+                                                            locked
+                                                        </span>
+                                                    )}
+                                                </span>
                                             </td>
                                             <td>
                                                 <form
@@ -284,7 +293,16 @@ profileRouter.get("/files", htmlQuery(filesQuery), async (c) => {
                                                 {formatDatetime(t.expiresAt)}
                                             </td>
                                             <td data-label="Status">
-                                                {expired ? "expired" : "active"}
+                                                <span>
+                                                    {expired
+                                                        ? "expired"
+                                                        : "active"}
+                                                    {t.password && (
+                                                        <span class="badge">
+                                                            locked
+                                                        </span>
+                                                    )}
+                                                </span>
                                             </td>
                                             <td>
                                                 <form
