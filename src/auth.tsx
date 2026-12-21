@@ -18,13 +18,14 @@ import {
     signToken,
 } from "./account";
 import { htmlForm, loginSchema, signupSchema } from "./validation";
+import { ipLimiter } from "./ratelimter";
 
 export const authRouter = new Hono();
 
 authRouter.use(csrfCheck);
 
 // Signup form
-authRouter.get("/signup", async (c) => {
+authRouter.get("/signup", ipLimiter(), async (c) => {
     const { id, buffer } = await generateCaptcha();
     const restricted = await signupsRestricted();
 
@@ -79,7 +80,7 @@ authRouter.get("/signup", async (c) => {
 });
 
 // Signup handler
-authRouter.post("/signup", htmlForm(signupSchema), async (c) => {
+authRouter.post("/signup", ipLimiter(), htmlForm(signupSchema), async (c) => {
     const body = await c.req.parseBody();
 
     try {
@@ -107,7 +108,7 @@ authRouter.post("/signup", htmlForm(signupSchema), async (c) => {
 });
 
 // Login form
-authRouter.get("/login", async (c) => {
+authRouter.get("/login", ipLimiter(), async (c) => {
     const { id, buffer } = await generateCaptcha();
 
     return c.render(
@@ -152,7 +153,7 @@ authRouter.get("/login", async (c) => {
 });
 
 // Login handler
-authRouter.post("/login", htmlForm(loginSchema), async (c) => {
+authRouter.post("/login", ipLimiter(), htmlForm(loginSchema), async (c) => {
     const body = await c.req.parseBody();
 
     try {

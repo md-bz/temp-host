@@ -39,7 +39,7 @@ import {
     signupsRestricted,
 } from "./helper";
 import { pageParam } from "./pagination";
-import { limiter } from "./ratelimter";
+import { limiter, ipLimiter } from "./ratelimter";
 import {
     accessQuery,
     apiBody,
@@ -100,6 +100,7 @@ const userJson = (user: {
 
 api.get(
     "/auth/captcha",
+    ipLimiter("json"),
     json(async (c) => {
         const { id, buffer } = await generateCaptcha();
         return c.json({
@@ -111,6 +112,7 @@ api.get(
 
 api.post(
     "/auth/signup",
+    ipLimiter("json"),
     apiBody(signupSchema),
     json(async (c) => {
         const user = await registerUser(validBody(c));
@@ -120,6 +122,7 @@ api.post(
 
 api.post(
     "/auth/login",
+    ipLimiter("json"),
     apiBody(loginSchema),
     json(async (c) => {
         const user = await loginUser(validBody(c));
@@ -170,6 +173,7 @@ api.get(
 // the password-protected counterpart of GET /file/:id
 api.post(
     "/file/:id",
+    ipLimiter("json"),
     apiParam(shareParam),
     apiBody(unlockSchema),
     json(async (c) => {
@@ -249,6 +253,7 @@ api.get(
 // the password-protected counterpart of GET /text/:id
 api.post(
     "/text/:id",
+    ipLimiter("json"),
     apiParam(shareParam),
     apiBody(unlockSchema),
     json(async (c) => {

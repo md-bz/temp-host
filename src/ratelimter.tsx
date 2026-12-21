@@ -12,13 +12,7 @@ const store = new RedisStore({
     },
 }) as unknown as Store;
 
-export const rateLimitKey = (c: any) => {
-    const jwt = c.get("jwtPayload");
-    if (jwt) {
-        return jwt.id;
-    }
-
-    // anonymous requests share one bucket per client IP
+export const ipRateLimitKey = (c: any) => {
     // shortcut: behind a reverse proxy this is the proxy's IP; add trusted
     // X-Forwarded-For handling when deploying that way
     try {
@@ -29,7 +23,20 @@ export const rateLimitKey = (c: any) => {
     }
 };
 
-export const limiter = (type: "json" | "html" = "html") =>
+export const rateLimitKey = (c: any) => {
+    const jwt = c.get("jwtPayload");
+    if (jwt) {
+        return jwt.id;
+    }
+
+    // anonymous requests share one bucket per client IP
+    return ipRateLimitKey(c);
+};
+
+const createLimiter = (
+    type: "json" | "html",
+    keyGenerator: (c: any) => string,
+) =>
     process.env.RATE_LIMIT_SKIP === "true"
         ? createMiddleware((_, next) => next())
         : rateLimiter({
@@ -48,6 +55,13 @@ export const limiter = (type: "json" | "html" = "html") =>
                       429
                   );
               },
-              keyGenerator: rateLimitKey,
+              keyGenerator,
               store,
           });
+
+export const limiter = (type: "json" | "html" = "html") =>
+    createLimiter(type, (c) => String(rateLimitKey(c)));
+
+// unauthenticated routes (login, signup, captcha, unlock) key by IP
+export const ipLimiter = (type: "json" | "html" = "html") =>
+    createLimiter(type, ipRateLimitKey);

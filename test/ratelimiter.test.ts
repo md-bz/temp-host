@@ -1,6 +1,6 @@
 import "./setup";
 import { describe, expect, test } from "bun:test";
-import { rateLimitKey } from "../src/ratelimter";
+import { ipRateLimitKey, rateLimitKey } from "../src/ratelimter";
 
 const ctx = (payload?: { id: number }) =>
     ({
@@ -16,5 +16,9 @@ describe("rateLimitKey", () => {
 
     test("anonymous requests fall back when there is no client IP", () => {
         expect(rateLimitKey(ctx())).toBe("unknown");
+    });
+
+    test("ip key ignores an authenticated payload", () => {
+        expect(ipRateLimitKey(ctx({ id: 7 }))).toBe("unknown");
     });
 });

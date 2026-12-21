@@ -20,7 +20,7 @@ import { ContentfulStatusCode } from "hono/utils/http-status";
 import { authRouter, htmlAuth } from "./auth";
 import { adminRouter } from "./admin";
 import { profileRouter } from "./profile";
-import { limiter } from "./ratelimter";
+import { ipLimiter, limiter } from "./ratelimter";
 import { secureHeaders } from "hono/secure-headers";
 import { generateCaptcha } from "./captcha";
 import { unlockFile, unlockText } from "./account";
@@ -416,7 +416,7 @@ app.get("/file/:id", htmlParam(shareParam), async (c) => {
     }
 });
 
-app.post("/file/:id", htmlParam(shareParam), csrfCheck, htmlForm(unlockSchema), async (c) => {
+app.post("/file/:id", ipLimiter(), htmlParam(shareParam), csrfCheck, htmlForm(unlockSchema), async (c) => {
     const id = c.req.param("id");
 
     try {
@@ -500,7 +500,7 @@ app.get("/text/:id", htmlParam(shareParam), async (c) => {
     }
 });
 
-app.post("/text/:id", htmlParam(shareParam), csrfCheck, htmlForm(unlockSchema), async (c) => {
+app.post("/text/:id", ipLimiter(), htmlParam(shareParam), csrfCheck, htmlForm(unlockSchema), async (c) => {
     const id = c.req.param("id");
 
     try {
