@@ -4,6 +4,7 @@ import { toUnixDate } from "./helper";
 import { createMiddleware } from "hono/factory";
 import { redisClient } from "./db/redis";
 import { getConnInfo } from "hono/bun";
+import { isIP } from "node:net";
 
 const store = new RedisStore({
     sendCommand: (...args) => {
@@ -13,8 +14,15 @@ const store = new RedisStore({
 }) as unknown as Store;
 
 export const ipRateLimitKey = (c: any) => {
-    // shortcut: behind a reverse proxy this is the proxy's IP; add trusted
-    // X-Forwarded-For handling when deploying that way
+    if (process.env.TRUST_PROXY === "true") {
+        // first entry is the client; only trust it when a proxy sets the header
+        const forwarded = c.req
+            .header("x-forwarded-for")
+            ?.split(",")[0]
+            ?.trim();
+        if (forwarded && isIP(forwarded)) return forwarded;
+    }
+
     try {
         return getConnInfo(c).remote.address ?? "unknown";
     } catch {
@@ -48,11 +56,11 @@ const createLimiter = (
                   if (type === "html")
                       return c.render(
                           <h2>Too many requests, please try again later.</h2>,
-                          429
+                          429,
                       );
                   return c.json(
                       { error: "Too many requests, please try again later." },
-                      429
+                      429,
                   );
               },
               keyGenerator,
