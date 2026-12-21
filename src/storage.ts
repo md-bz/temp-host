@@ -58,3 +58,45 @@ export async function deleteStorage(storagePath: string) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
 }
+
+// deletes files/ objects that no DB row points at
+export async function sweepS3Orphans(known: Set<string>, cutoff: number) {
+    if (!process.env.S3_BUCKET) return 0;
+
+    const client = s3Client();
+    const orphans: string[] = [];
+    let token: string | undefined;
+
+    do {
+        const page = await client.list({
+            prefix: "files/",
+            continuationToken: token,
+        });
+
+        for (const object of page.contents ?? []) {
+            if (known.has(object.key)) continue;
+            const modified = object.lastModified
+                ? Date.parse(object.lastModified)
+                : NaN;
+            // skip fresh objects: an upload writes before its row is inserted
+            if (!Number.isFinite(modified) || modified >= cutoff) continue;
+            orphans.push(object.key);
+        }
+
+        token = page.isTruncated ? page.nextContinuationToken : undefined;
+    } while (token);
+
+    const results = await Promise.allSettled(
+        orphans.map((key) => client.delete(key)),
+    );
+    results.forEach((result, index) => {
+        if (result.status === "rejected") {
+            console.error(
+                `Failed to delete s3://${orphans[index]}`,
+                result.reason,
+            );
+        }
+    });
+
+    return orphans.length;
+}

@@ -7,8 +7,8 @@
 | `bun dev`                   | Dev server with hot-reload                         |
 | `bun run build`             | Build to `./dist` (target bun)                     |
 | `bun run prod`              | Run built app from `./dist`                        |
-| `bun test`                  | Unit tests (temp DB + fake Redis, no services)      |
-| `bun run typecheck`         | Typecheck `src` and `test` with `tsc --noEmit`      |
+| `bun test`                  | Unit tests (temp DB + fake Redis, no services)     |
+| `bun run typecheck`         | Typecheck `src` and `test` with `tsc --noEmit`     |
 | `bunx drizzle-kit generate` | Generate SQLite migrations from `src/db/schema.ts` |
 | `bunx drizzle-kit migrate`  | Apply migrations                                   |
 
@@ -32,8 +32,8 @@ No lint or format scripts exist.
 - **Pagination**: `src/pagination.tsx` — `pageParam`/`pageCount`/`Pager`; pages are 1-based, out-of-range pages clamp to the last one
 - **Rate limiting**: Redis-backed (`hono-rate-limiter` + `rate-limit-redis`). Skip with `RATE_LIMIT_SKIP=true`. Authenticated requests are keyed by JWT `id`, otherwise by client IP; auth/captcha/unlock routes always key by client IP. Set `TRUST_PROXY=true` behind a reverse proxy to use the first `X-Forwarded-For` IP.
 - **CAPTCHA**: Redis-backed (`captcha:<id>`, 10-min TTL, consumed on first check), generated with `captcha-canvas` + `@napi-rs/canvas` at 320x110 dark background with per-char rotation/skew/colors, trace line, decoys, speckles, and a sine-wave pixel warp. Requires fonts on system (`fontconfig` in Docker).
-- **Cleanup cron**: `src/cron.ts` — deletes expired/over-downloaded files daily at 5:00 AM and sweeps files in `./files` that no DB row points at (`sweepOrphans`).
-- **File storage**: `./files/` directory by default. If `S3_BUCKET` is set, uploads go to S3-compatible storage via Bun's `S3Client` (`src/storage.ts`), with `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SESSION_TOKEN`. S3 rows store `s3://files/<name>` in `storagePath`; downloads, deletes and cron go through `src/storage.ts`. `sweepOrphans` only scans local `./files`; use a bucket lifecycle rule for S3 orphans. DB records in SQLite `files` table.
+- **Cleanup cron**: `src/cron.ts` — deletes expired/over-downloaded files daily at 5:00 AM and sweeps `./files` plus `files/` S3 objects that no DB row points at (`sweepOrphans`).
+- **File storage**: `./files/` directory by default. If `S3_BUCKET` is set, uploads go to S3-compatible storage via Bun's `S3Client` (`src/storage.ts`), with `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SESSION_TOKEN`. S3 rows store `s3://files/<name>` in `storagePath`; downloads, deletes and cron go through `src/storage.ts`. `sweepOrphans` scans local `./files` and lists `files/` in S3 (when configured), deleting objects with no DB row after a 1-hour grace period. DB records in SQLite `files` table.
 - **Security headers**: `secureHeaders` (`hono/secure-headers`) is mounted first in `src/index.tsx`: nosniff, HSTS, frame/referrer/permissions policies, and a CSP (`script-src 'self'`, `img-src 'self' data:` for captchas, `style-src` allows inline attributes). Confirm dialogs use `data-confirm` + `static/confirm.js` instead of inline `onsubmit`, since CSP blocks inline handlers.
 - **Expiry presets**: `AgeField` (`src/index.tsx`) keeps the free-text `age` field and adds preset buttons (`static/agePresets.js` fills the field); presets longer than `MAX_AGE` are hidden so they can't be silently clamped.
 - **Share results**: `POST /file` and `POST /text` render `shareResult` (`src/index.tsx`): absolute link, a copy button (`static/result.js`, clipboard API with a textarea fallback for plain-http pages) and a QR code (`qrcode` rendered to inline SVG).

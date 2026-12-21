@@ -11,6 +11,7 @@ import {
     deleteStorage,
     newStoragePath,
     storageFile,
+    sweepS3Orphans,
     writeStorage,
 } from "./storage";
 
@@ -181,29 +182,30 @@ export async function deleteAllFiles(userId: number) {
     return rows.length;
 }
 
-// deletes files in ./files that no DB row points at (local storage only)
+// deletes files in ./files and files/ S3 objects that no DB row points at
 export async function sweepOrphans() {
     const rows = await db
         .select({ storagePath: files.storagePath })
         .from(files);
-    const known = new Set(
+    const local = rows.filter((row) => !row.storagePath.startsWith("s3://"));
+    const knownLocal = new Set(local.map((row) => basename(row.storagePath)));
+    const knownS3 = new Set(
         rows
-            .filter((row) => !row.storagePath.startsWith("s3://"))
-            .map((row) => basename(row.storagePath)),
+            .filter((row) => row.storagePath.startsWith("s3://"))
+            .map((row) => row.storagePath.slice("s3://".length)),
     );
 
-    let entries;
-    try {
-        entries = await fs.readdir("./files", { withFileTypes: true });
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
-        throw error;
-    }
+    const entries = await fs
+        .readdir("./files", { withFileTypes: true })
+        .catch((error) => {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+            throw error;
+        });
     const cutoff = Date.now() - 60 * 60 * 1000;
     const orphans: string[] = [];
 
     for (const entry of entries) {
-        if (!entry.isFile() || known.has(entry.name)) continue;
+        if (!entry.isFile() || knownLocal.has(entry.name)) continue;
         // skip fresh files: an upload writes to disk before its row is inserted
         const { mtimeMs } = await fs.stat(join("./files", entry.name));
         if (mtimeMs < cutoff) orphans.push(entry.name);
@@ -217,7 +219,8 @@ export async function sweepOrphans() {
         }
     }
 
-    return orphans.length;
+    const s3Orphans = await sweepS3Orphans(knownS3, cutoff);
+    return orphans.length + s3Orphans;
 }
 
 export async function deleteAllTexts(userId: number) {

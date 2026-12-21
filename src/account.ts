@@ -35,7 +35,10 @@ export const jwtSecret = process.env.JWT_SECRET;
 export const sessionSeconds = 60 * 60 * 24 * 7;
 
 export const signToken = (id: number) =>
-    sign({ id, exp: Math.floor(Date.now() / 1000) + sessionSeconds }, jwtSecret);
+    sign(
+        { id, exp: Math.floor(Date.now() / 1000) + sessionSeconds },
+        jwtSecret,
+    );
 
 const captchaOk = async (body: Body) =>
     isCaptchaValid(str(body.captchaId) ?? "", str(body.captchaText) ?? "");
@@ -121,7 +124,10 @@ export async function loginUser(body: Body) {
         .where(eq(users.email, email))
         .get();
 
-    if (!user || !(await argon2.verify(user.password, str(body.password) ?? ""))) {
+    if (
+        !user ||
+        !(await argon2.verify(user.password, str(body.password) ?? ""))
+    ) {
         throw new HttpError("Invalid email or password", 401);
     }
 
@@ -316,10 +322,7 @@ export async function unlockText(id: string, body: Body) {
 
 // --- admin --------------------------------------------------------------
 
-export async function listUsers(
-    q: string | undefined,
-    requestedPage: number,
-) {
+export async function listUsers(q: string | undefined, requestedPage: number) {
     const filter = q
         ? or(like(users.name, `%${q}%`), like(users.email, `%${q}%`))
         : undefined;

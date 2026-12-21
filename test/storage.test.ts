@@ -1,10 +1,32 @@
 import "./setup";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { deleteAllFiles, getFile, getFileInfo, saveFile } from "../src/helper";
+import {
+    deleteAllFiles,
+    getFile,
+    getFileInfo,
+    saveFile,
+    sweepOrphans,
+} from "../src/helper";
 import { makeUser } from "./util";
 
-const store = new Map<string, Uint8Array<ArrayBuffer>>();
+type Stored = { body: Uint8Array<ArrayBuffer>; lastModified: Date };
+
+const store = new Map<string, Stored>();
+const BUCKET_PATH = "/test-bucket/";
 let server: ReturnType<typeof Bun.serve>;
+
+const xml = (value: string) =>
+    value.replace(
+        /[<>&'"]/g,
+        (ch) =>
+            ({
+                "<": "&lt;",
+                ">": "&gt;",
+                "&": "&amp;",
+                "'": "&apos;",
+                '"': "&quot;",
+            })[ch]!,
+    );
 
 const S3_VARS = [
     "S3_BUCKET",
@@ -21,13 +43,51 @@ beforeAll(() => {
     server = Bun.serve({
         port: 0,
         async fetch(req) {
-            const key = new URL(req.url).pathname;
+            const url = new URL(req.url);
+            const key = url.pathname;
+
             if (req.method === "PUT") {
-                store.set(key, new Uint8Array(await req.arrayBuffer()));
+                store.set(key, {
+                    body: new Uint8Array(await req.arrayBuffer()),
+                    lastModified: new Date(),
+                });
                 return new Response(null, { status: 200 });
             }
+
+            if (req.method === "GET" && url.searchParams.has("list-type")) {
+                const prefix = url.searchParams.get("prefix") ?? "";
+                const contents = [...store.entries()]
+                    .filter(([path]) => path.startsWith(BUCKET_PATH))
+                    .map(([path, object]) => ({
+                        key: path.slice(BUCKET_PATH.length),
+                        ...object,
+                    }))
+                    .filter((object) => object.key.startsWith(prefix))
+                    .sort((a, b) => a.key.localeCompare(b.key))
+                    .map(
+                        (object) =>
+                            `<Contents><Key>${xml(object.key)}</Key>` +
+                            `<LastModified>${object.lastModified.toISOString()}</LastModified>` +
+                            `<Size>${object.body.length}</Size></Contents>`,
+                    )
+                    .join("");
+
+                return new Response(
+                    `<?xml version="1.0" encoding="UTF-8"?>` +
+                        `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
+                        `<Name>test-bucket</Name><Prefix>${xml(prefix)}</Prefix>` +
+                        `<KeyCount>${store.size}</KeyCount><MaxKeys>1000</MaxKeys>` +
+                        `<IsTruncated>false</IsTruncated>${contents}` +
+                        `</ListBucketResult>`,
+                    {
+                        status: 200,
+                        headers: { "content-type": "application/xml" },
+                    },
+                );
+            }
+
             if (req.method === "GET") {
-                const body = store.get(key);
+                const body = store.get(key)?.body;
                 return body
                     ? new Response(body, { status: 200 })
                     : new Response(null, { status: 404 });
@@ -72,12 +132,45 @@ describe("s3 storage", () => {
         expect(info.storagePath).toStartWith("s3://files/");
 
         const key = `/test-bucket/${info.storagePath.slice("s3://".length)}`;
-        expect(new TextDecoder().decode(store.get(key))).toBe("hello s3");
+        expect(new TextDecoder().decode(store.get(key)!.body)).toBe("hello s3");
 
         const { stream } = await getFile(url);
         expect(await new Response(stream).text()).toBe("hello s3");
 
         expect(await deleteAllFiles(user.id)).toBe(1);
         expect(store.has(key)).toBe(false);
+    });
+
+    test("sweeps old S3 objects that no DB row points at", async () => {
+        store.clear();
+
+        const user = await makeUser();
+        const url = await saveFile(
+            { file: new File(["keep"], "keep.txt"), age: "1h" },
+            user.id,
+        );
+        const info = await getFileInfo(url);
+        const keep = `/test-bucket/${info.storagePath.slice("s3://".length)}`;
+        const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+        // old, but still referenced by a DB row
+        store.get(keep)!.lastModified = old;
+
+        const body = new TextEncoder().encode("x");
+        store.set("/test-bucket/files/orphan-old", {
+            body,
+            lastModified: old,
+        });
+        store.set("/test-bucket/files/orphan-fresh", {
+            body,
+            lastModified: new Date(),
+        });
+        store.set("/test-bucket/other/keep", { body, lastModified: old });
+
+        expect(await sweepOrphans()).toBeGreaterThanOrEqual(1);
+
+        expect(store.has(keep)).toBe(true);
+        expect(store.has("/test-bucket/files/orphan-old")).toBe(false);
+        expect(store.has("/test-bucket/files/orphan-fresh")).toBe(true);
+        expect(store.has("/test-bucket/other/keep")).toBe(true);
     });
 });
