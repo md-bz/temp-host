@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { verify } from "hono/jwt";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as argon2 from "argon2";
 import { db } from "./db/db";
 import { users } from "./db/schema";
@@ -13,6 +13,7 @@ import { CsrfInput, csrfCheck, csrfToken } from "./csrf";
 import {
     jwtSecret,
     loginUser,
+    normalizeEmail,
     registerUser,
     sessionSeconds,
     signToken,
@@ -272,12 +273,12 @@ export const adminAuth = createMiddleware(async (c, next) => {
 });
 
 // promotes ADMIN_EMAIL to admin, creating the account if it doesn't exist
-const adminEmail = process.env.ADMIN_EMAIL;
+const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
 if (adminEmail) {
     const existing = await db
         .select()
         .from(users)
-        .where(eq(users.email, adminEmail))
+        .where(sql`lower(${users.email}) = ${adminEmail}`)
         .get();
 
     if (!existing) {

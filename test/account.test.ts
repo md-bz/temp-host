@@ -77,6 +77,23 @@ describe("registration", () => {
         );
     });
 
+    test("normalizes emails to lowercase and rejects case-variant duplicates", async () => {
+        const typed = `Mixed-${Date.now()}@Test.Local`;
+        const user = await signupUser({ email: `  ${typed}  ` });
+        expect(user.email).toBe(typed.toLowerCase());
+
+        await expectHttpError(
+            registerUser({
+                name: "Dup",
+                email: typed.toUpperCase(),
+                password: "secret",
+                ...(await captcha()),
+            }),
+            400,
+            "Email already exists",
+        );
+    });
+
     test("restricted signups need a fresh one-time invite", async () => {
         await setSignupsRestricted(true);
         try {
@@ -143,6 +160,20 @@ describe("login", () => {
         expect(loggedIn.id).toBe(user.id);
     });
 
+    test("matches emails case-insensitively", async () => {
+        const user = await signupUser({
+            email: `Case-${Date.now()}@Test.Local`,
+            password: "secret",
+        });
+
+        const loggedIn = await loginUser({
+            email: user.email.toUpperCase(),
+            password: "secret",
+            ...(await captcha()),
+        });
+        expect(loggedIn.id).toBe(user.id);
+    });
+
     test("blocks users with a blocked_at timestamp", async () => {
         const user = await signupUser();
         await db
@@ -171,7 +202,7 @@ describe("updateAccount", () => {
 
     test("email and password changes require the current password", async () => {
         const user = await signupUser({ password: "current" });
-        const email = `changed-${Date.now()}@test.local`;
+        const email = `Changed-${Date.now()}@Test.Local`;
 
         await expectHttpError(
             updateAccount(user, { email, currentPassword: "wrong" }),
@@ -183,7 +214,7 @@ describe("updateAccount", () => {
             email,
             currentPassword: "current",
         });
-        expect(updated.email).toBe(email);
+        expect(updated.email).toBe(email.toLowerCase());
 
         const withPassword = await updateAccount(
             (await db.select().from(users).where(eq(users.id, user.id)).get())!,
@@ -194,7 +225,7 @@ describe("updateAccount", () => {
         ).toBe(true);
 
         const loggedIn = await loginUser({
-            email,
+            email: email.toUpperCase(),
             password: "newpass",
             ...(await captcha()),
         });
@@ -206,7 +237,7 @@ describe("updateAccount", () => {
 
         await expectHttpError(
             updateAccount(second, {
-                email: first.email,
+                email: first.email.toUpperCase(),
                 currentPassword: "secret",
             }),
             400,

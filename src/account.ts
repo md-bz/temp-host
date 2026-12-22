@@ -25,6 +25,8 @@ import { deleteStorage } from "./storage";
 export type Body = Record<string, unknown>;
 
 const str = (value: unknown) => (typeof value === "string" ? value : undefined);
+export const normalizeEmail = (value: unknown) =>
+    str(value)?.trim().toLowerCase();
 
 if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is not set");
@@ -54,7 +56,7 @@ async function countRows(table: any, filter?: any) {
 
 export async function registerUser(body: Body) {
     const name = str(body.name)?.trim();
-    const email = str(body.email)?.trim();
+    const email = normalizeEmail(body.email);
     const password = str(body.password);
 
     if (!name || !email || !password) {
@@ -68,7 +70,7 @@ export async function registerUser(body: Body) {
     const existingUser = await db
         .select()
         .from(users)
-        .where(eq(users.email, email))
+        .where(sql`lower(${users.email}) = ${email}`)
         .get();
     if (existingUser) {
         throw new HttpError("Email already exists", 400);
@@ -117,11 +119,11 @@ export async function loginUser(body: Body) {
         throw new HttpError("Invalid or expired captcha", 400);
     }
 
-    const email = str(body.email)?.trim() ?? "";
+    const email = normalizeEmail(body.email) ?? "";
     const user = await db
         .select()
         .from(users)
-        .where(eq(users.email, email))
+        .where(sql`lower(${users.email}) = ${email}`)
         .get();
 
     if (
@@ -146,10 +148,9 @@ export async function updateAccount(
     body: Body,
 ) {
     const name = str(body.name)?.trim() || user.name;
-    const typedEmail = str(body.email)?.trim() || user.email;
-    // same email (any casing) or empty = not changed
-    const changingEmail = typedEmail.toLowerCase() !== user.email.toLowerCase();
-    const email = changingEmail ? typedEmail : user.email;
+    // empty = keep current; same email (any casing) = no password needed
+    const email = normalizeEmail(body.email) || user.email.toLowerCase();
+    const changingEmail = email !== user.email.toLowerCase();
     const newPassword = str(body.newPassword) ?? "";
     const currentPassword = str(body.currentPassword) ?? "";
     const changingPassword = newPassword.length > 0;
@@ -166,7 +167,7 @@ export async function updateAccount(
             .from(users)
             .where(
                 and(
-                    sql`lower(${users.email}) = ${email.toLowerCase()}`,
+                    sql`lower(${users.email}) = ${email}`,
                     ne(users.id, user.id),
                 ),
             )
