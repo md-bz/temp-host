@@ -395,7 +395,7 @@ async function renderPasswordForm(c: Context, error?: string) {
     );
 }
 
-app.get("/file/:id", htmlParam(shareParam), async (c) => {
+app.get("/file/:id", ipLimiter(), htmlParam(shareParam), async (c) => {
     const id = c.req.param("id");
 
     try {
@@ -481,7 +481,7 @@ const TextContent = (props: {
 
 
 
-app.get("/text/:id", htmlParam(shareParam), async (c) => {
+app.get("/text/:id", ipLimiter(), htmlParam(shareParam), async (c) => {
     const id = c.req.param("id");
 
     try {
