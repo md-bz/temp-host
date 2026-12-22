@@ -22,6 +22,7 @@ delete process.env.TRUST_PROXY;
 delete process.env.DEFAULT_STORAGE_QUOTA;
 delete process.env.MAX_TEXTS_PER_USER;
 process.env.MAX_AGE = "1d";
+delete process.env.PAGE_SIZE;
 
 // keep tests on local storage even if the developer's .env configures S3
 for (const key of [

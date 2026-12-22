@@ -1,4 +1,8 @@
-export const PAGE_SIZE = 2;
+const configuredPageSize = Number(process.env.PAGE_SIZE);
+export const PAGE_SIZE =
+    Number.isInteger(configuredPageSize) && configuredPageSize > 0
+        ? configuredPageSize
+        : 20;
 
 // 1-based; missing or junk falls back to the first page
 export function pageParam(c: any, key: string) {
@@ -6,8 +10,8 @@ export function pageParam(c: any, key: string) {
     return Number.isInteger(n) && n > 0 ? n : 1;
 }
 
-export function pageCount(total: number) {
-    return Math.max(1, Math.ceil(total / PAGE_SIZE));
+export function pageCount(total: number, size = PAGE_SIZE) {
+    return Math.max(1, Math.ceil(total / size));
 }
 
 const pageHref = (url: string, key: string, page: number) => {

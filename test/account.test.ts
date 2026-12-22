@@ -335,11 +335,21 @@ describe("own content", () => {
         for (const name of ["alpha.txt", "beta.txt", "gamma.txt"]) {
             await saveFile({ file: new File(["a"], name) }, user.id);
         }
+        await db.insert(files).values(
+            Array.from({ length: 18 }, (_, i) => ({
+                filename: `extra-${i}.txt`,
+                size: 1,
+                storagePath: `files/extra-${i}`,
+                expiresAt: Date.now() + 60_000,
+                url: `extra-${i}-${Date.now()}`,
+                userId: user.id,
+            })),
+        );
 
         const first = await listUserFiles(user.id, 1);
-        expect(first.total).toBe(3);
+        expect(first.total).toBe(21);
         expect(first.pages).toBe(2);
-        expect(first.rows.length).toBe(2);
+        expect(first.rows.length).toBe(20);
 
         const last = await listUserFiles(user.id, 99);
         expect(last.page).toBe(2);
@@ -347,17 +357,22 @@ describe("own content", () => {
 
         const search = await listUserFiles(user.id, 1, "beta");
         expect(search.total).toBe(1);
-        expect(search.owned).toBe(3);
+        expect(search.owned).toBe(21);
     });
 
     test("text lists clamp out-of-range pages", async () => {
         const user = await makeUser();
-        for (const content of ["one", "two", "three"]) {
-            await saveText({ content }, user.id);
-        }
+        await db.insert(texts).values(
+            Array.from({ length: 21 }, (_, i) => ({
+                content: `text-${i}`,
+                url: `text-${i}-${Date.now()}`,
+                expiresAt: Date.now() + 60_000,
+                userId: user.id,
+            })),
+        );
 
         const list = await listUserTexts(user.id, 99);
-        expect(list.total).toBe(3);
+        expect(list.total).toBe(21);
         expect(list.pages).toBe(2);
         expect(list.page).toBe(2);
         expect(list.rows.length).toBe(1);
