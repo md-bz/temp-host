@@ -12,6 +12,7 @@ import {
     getFile,
     getFileInfo,
     getText,
+    HttpError,
     saveFile,
     saveText,
     setSignupsRestricted,
@@ -130,6 +131,35 @@ describe("files", () => {
 
     test("missing files are 404", async () => {
         await expectHttpError(getFileInfo("missing"), 404);
+    });
+
+    test("concurrent downloads can't exceed maxDownloadCount", async () => {
+        const url = await saveFile({
+            file: new File(["payload"], "race.txt"),
+            downloadCount: "2",
+        });
+
+        const results = await Promise.allSettled(
+            Array.from({ length: 5 }, () => getFile(url)),
+        );
+        const ok = results.filter((r) => r.status === "fulfilled");
+        const failed = results.filter(
+            (r): r is PromiseRejectedResult => r.status === "rejected",
+        );
+
+        expect(ok.length).toBe(2);
+        expect(failed.length).toBe(3);
+        for (const result of failed) {
+            expect(result.reason).toBeInstanceOf(HttpError);
+            expect(result.reason.status).toBe(404);
+        }
+
+        const row = await db
+            .select()
+            .from(files)
+            .where(eq(files.url, url))
+            .get();
+        expect(row?.downloadCount).toBe(2);
     });
 
     test("upload names can't escape the files dir", async () => {

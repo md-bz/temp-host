@@ -6,7 +6,7 @@ import { db } from "./db/db";
 import { files, settings, texts, users } from "./db/schema";
 import { basename, join } from "path";
 import { ContentfulStatusCode } from "hono/utils/http-status";
-import { count, eq, sql } from "drizzle-orm";
+import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 import {
     deleteStorage,
     newStoragePath,
@@ -280,13 +280,24 @@ export async function getFile(id: string, accessToken?: string) {
         throw new HttpError("something went wrong", 500);
     }
 
-    await db
+    const [updated] = await db
         .update(files)
-        .set({ downloadCount: file.downloadCount + 1 })
-        .where(eq(files.id, file.id));
+        .set({ downloadCount: sql`${files.downloadCount} + 1` })
+        .where(
+            and(
+                eq(files.id, file.id),
+                lt(files.downloadCount, files.maxDownloadCount),
+                gte(files.expiresAt, Date.now()),
+            ),
+        )
+        .returning();
+
+    if (!updated) {
+        throw new HttpError("file not found or expired", 404);
+    }
 
     // stream instead of reading the whole file into memory
-    return { stream: blob.stream(), ...file };
+    return { stream: blob.stream(), ...updated };
 }
 
 export async function saveText(
