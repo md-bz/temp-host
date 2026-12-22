@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import { S3Client } from "bun";
+import { nanoid } from "nanoid";
 import { basename, join } from "path";
 
 const S3_PREFIX = "s3://";
@@ -26,7 +27,10 @@ function s3Client() {
 }
 
 export function newStoragePath(filename: string) {
-    const key = join("files", basename(filename) + Date.now());
+    const key = join(
+        "files",
+        `${basename(filename)}-${Date.now()}-${nanoid(8)}`,
+    );
     return process.env.S3_BUCKET ? `${S3_PREFIX}${key}` : key;
 }
 

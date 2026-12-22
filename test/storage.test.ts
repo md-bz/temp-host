@@ -7,6 +7,7 @@ import {
     saveFile,
     sweepOrphans,
 } from "../src/helper";
+import { newStoragePath } from "../src/storage";
 import { makeUser } from "./util";
 
 type Stored = { body: Uint8Array<ArrayBuffer>; lastModified: Date };
@@ -118,6 +119,21 @@ afterAll(() => {
         if (savedEnv[key] === undefined) delete process.env[key];
         else process.env[key] = savedEnv[key];
     }
+});
+
+describe("storage paths", () => {
+    test("same-name uploads in the same millisecond don't collide", () => {
+        const originalNow = Date.now;
+        Date.now = () => 1_700_000_000_000;
+        try {
+            const first = newStoragePath("same.txt");
+            const second = newStoragePath("same.txt");
+            expect(first).not.toBe(second);
+            expect(first).toContain("same.txt");
+        } finally {
+            Date.now = originalNow;
+        }
+    });
 });
 
 describe("s3 storage", () => {
